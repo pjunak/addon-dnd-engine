@@ -20,6 +20,7 @@ type conditionDefinition struct {
 	SpeedPenaltyPerLevel int             `json:"speedPenaltyPerLevel,omitempty"`
 	D20PenaltyPerLevel   int             `json:"d20PenaltyPerLevel,omitempty"`
 	TerminalLevel        int             `json:"terminalLevel,omitempty"`
+	ReduceOnLongRest     bool            `json:"reduceOnLongRest,omitempty"`
 	Rolls                []conditionRoll `json:"rolls,omitempty"`
 	EndsConcentration    bool            `json:"endsConcentration,omitempty"`
 }
@@ -74,6 +75,28 @@ func conditionDefinitions(records Records, profile Ruleset) ([]conditionDefiniti
 		seen[definition.ID] = true
 	}
 	return definitions, ref
+}
+
+// Rest changes only the detached, authored levels. Item-granted conditions
+// follow their items, and terminal states require adjudication.
+func recoverConditions(input *character.Inputs, records Records, profile Ruleset) {
+	if len(input.Play.Conditions) == 0 {
+		return
+	}
+	definitions, _ := conditionDefinitions(records, profile)
+	remaining := input.Play.Conditions[:0]
+	for _, row := range input.Play.Conditions {
+		for _, def := range definitions {
+			if def.ID == row.ID && def.ReduceOnLongRest && (def.TerminalLevel == 0 || row.Level < def.TerminalLevel) {
+				row.Level--
+				break
+			}
+		}
+		if row.Level > 0 {
+			remaining = append(remaining, row)
+		}
+	}
+	input.Play.Conditions = remaining
 }
 
 func validateCharacterConditions(input character.Inputs, records Records, profile Ruleset, result *character.Result) {
@@ -156,7 +179,7 @@ func characterConditions(input character.Inputs, records Records, profile Rulese
 		sheet.Advantages = append(sheet.Advantages, rollEntries...)
 		applyRollMarks(sheet, profile.Constants.PassiveCheckBase)
 	}
-	result.Explanations["conditions"] = explanation(engineText("Conditions"), engineText("Authored conditions are preserved until explicitly changed. Movement restrictions apply to displayed speeds. Apply the separate D20 adjustment to rolls; ability modifiers, printed roll bonuses and spell save DCs remain unchanged. Situational effects and ending conditions require adjudication. Active items grant their own conditions, one level per item, with no automated effect."), rows, append(append([]character.Term{}, terms...), grantedTerms...), append(append([]character.Reference{}, sources...), grantedSources...))
+	result.Explanations["conditions"] = explanation(engineText("Conditions"), engineText("A Long Rest reduces conditions that specify recovery by one level. Movement restrictions apply to displayed speeds. Apply the separate D20 adjustment to rolls; ability modifiers, printed roll bonuses and spell save DCs remain unchanged. Situational effects and ending conditions require adjudication. Active items grant their own conditions, one level per item, with no automated effect."), rows, append(append([]character.Term{}, terms...), grantedTerms...), append(append([]character.Reference{}, sources...), grantedSources...))
 	result.Explanations["conditionEffects.d20Adjustment"] = explanation(engineText("D20 roll adjustment"), engineText("Sum of source-declared penalties for active condition levels. Apply once to each D20 Test, including Initiative. This adjustment is not included in printed bonuses or spell save DCs."), -penalty, terms, sources)
 	if !speedZero && speedPenalty == 0 || sheet == nil {
 		return

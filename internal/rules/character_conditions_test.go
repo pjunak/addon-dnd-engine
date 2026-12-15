@@ -20,6 +20,35 @@ func conditionFixture(t *testing.T) (character.Inputs, memoryRecords, Ruleset) {
 	return input, records, profile
 }
 
+func TestLongRestReducesOnlyDeclaredNonterminalConditions(t *testing.T) {
+	input, records, profile := conditionFixture(t)
+	defs, ref := conditionDefinitions(records, profile)
+	defs[0].ReduceOnLongRest = true
+	records.byKind[ref.Kind][ref.ID] = mustJSON(Object{"kind": ref.Kind, "id": ref.ID, "conditionDefinitions": defs})
+	input.Play.Conditions = []character.Condition{{ID: "fatigue", Level: 2}, {ID: "dazed", Level: 1}}
+	rest := func(in character.Inputs, kind character.RestKind) character.Result {
+		t.Helper()
+		out, err := ApplyCharacterPlay(in, character.PlayCommand{Operation: character.PlayRest, Rest: kind}, records, profile)
+		if err != nil || !out.Ready {
+			t.Fatalf("rest: %v, %v", err, out.Issues)
+		}
+		return out
+	}
+	short := rest(input, character.RestShort)
+	long := rest(short.Inputs, character.RestLong)
+	cleared := rest(long.Inputs, character.RestLong)
+	if input.Play.Conditions[0].Level != 2 || !reflect.DeepEqual(short.Inputs.Play.Conditions, input.Play.Conditions) ||
+		!reflect.DeepEqual(long.Inputs.Play.Conditions, []character.Condition{{ID: "fatigue", Level: 1}, {ID: "dazed", Level: 1}}) ||
+		long.Sheet.ConditionEffects.D20Adjustment != -2 || cleared.Sheet.ConditionEffects.D20Adjustment != 0 ||
+		!reflect.DeepEqual(cleared.Inputs.Play.Conditions, input.Play.Conditions[1:]) {
+		t.Fatal(short.Inputs.Play.Conditions, long.Inputs.Play.Conditions, cleared.Inputs.Play.Conditions)
+	}
+	input.Play.Conditions[0].Level = 6
+	if !reflect.DeepEqual(rest(input, character.RestLong).Inputs.Play.Conditions, input.Play.Conditions) {
+		t.Fatal("terminal condition changed")
+	}
+}
+
 func TestAuthoredConditionsPreserveInputsAndBoundCalculation(t *testing.T) {
 	input, records, profile := conditionFixture(t)
 	baseline := EvaluateCharacter(input, records, profile)

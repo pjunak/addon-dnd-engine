@@ -54,7 +54,12 @@ func ApplyCharacterPlay(input character.Inputs, command character.PlayCommand, r
 			return withAmount(command, func(amount int) { next.Play.TemporaryHP = amount })
 		})
 	case character.PlayRest:
-		return playDecisions(input, records, profile, nil, func(decisions Object, sheet *character.Calculation) error {
+		return playDecisions(input, records, profile, func(next *character.Inputs, _ character.Result) error {
+			if command.Rest == character.RestLong {
+				recoverConditions(next, records, profile)
+			}
+			return nil
+		}, func(decisions Object, sheet *character.Calculation) error {
 			applyRest(decisions, sheet, command.Rest)
 			return nil
 		})

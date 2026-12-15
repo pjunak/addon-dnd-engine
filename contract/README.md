@@ -329,17 +329,21 @@ d20Adjustment` is a separate signed roll adjustment, **not included** in ability
 modifiers, skill/save/attack bonuses, Initiative or spell save DCs. Consumers
 must show that distinction. Explanations retain source facts for offline reading.
 
-Evaluation and ordinary play/rest preserve the input list. Adding/removing
-conditions and changing levels are explicit authored edits. A definition's
+Evaluation and short rests preserve the input list. On a completed long rest,
+`reduceOnLongRest: true` lowers an authored condition by one level and removes
+it at zero. Terminal levels stay for adjudication. This never changes an
+item's granted conditions. All other changes require explicit edits. A definition's
 optional `rolls` (`{on, mode, abilities?, when?}`) join `sheet.advantages`
 while the condition is active, as described under advantages. With
 `endsConcentration: true` an active condition is named in
-`sheet.concentration.endedBy` (see Concentration). Expiry, rest
-exceptions, rolls made against the character, targeting,
+`sheet.concentration.endedBy` (see Concentration). Other expiry, source-specific
+rest exceptions, rolls made against the character, targeting,
 dropping items, inferred conditions, death and condition-implied conditions
 are not automated. No HP,
-inventory or core status is changed by a condition. Sheets rejects a provider
-that drops or rewrites the authored list.
+inventory or core status is changed by a condition. Sheets checks the shape
+of each transition. Update the Engine and Sheets before installing a source
+that declares recovery. Older Engines reject unknown definition fields and
+older Sheets reject changes to conditions on rest.
 
 Active items add granted rows after the authored ones (see
 [Item grants](#item-grants)): one `{id, name, summary, level, granted: true,

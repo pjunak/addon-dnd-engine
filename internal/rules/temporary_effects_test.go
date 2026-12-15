@@ -60,6 +60,11 @@ func TestTemporaryEffectsMarkAConditionsDisadvantage(t *testing.T) {
 	input.Play.Conditions = []character.Condition{{ID: "queasy", Level: 1}}
 	_, effects := temporaryEffectsOf(t, input, records, profile)
 	athletics := markOf(effects, "skills.athletics.total", "")
+	for _, path := range []string{"derived.initiative", "derived.passivePerception"} {
+		if mark := markOf(effects, path, ""); mark == nil || mark.Tone != character.TonePenalty {
+			t.Fatalf("missing check penalty on %s: %+v", path, mark)
+		}
+	}
 	want := character.EffectCause{Kind: character.CauseCondition, ID: "queasy", Name: "Queasy", Tone: character.TonePenalty, Changes: []character.EffectChange{{Kind: character.ChangeDisadvantage}}}
 	if athletics == nil || athletics.Tone != character.TonePenalty || !reflect.DeepEqual(athletics.Causes, []character.EffectCause{want}) {
 		t.Fatalf("skill check: %+v", athletics)

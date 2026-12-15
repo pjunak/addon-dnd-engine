@@ -953,7 +953,11 @@ for the abilities it names (every ability when it names no ability or
 skill, as Poisoned's Disadvantage on ability checks does), and the rest set `<roll>Advantage` or `<roll>Disadvantage`
 (`attack`, `initiative`, `concentration`, `deathSave`); a cancelled roll is
 unmarked. `sheet.advantages` lists every entry with its source and mode
-(omitted for Advantage). Rolls themselves are not resolved.
+(omitted for Advantage). An unscoped check or a Dexterity check also
+affects Initiative, where it cancels an opposing Initiative entry. A check
+limited to a skill never does. Net Advantage or Disadvantage on Perception
+adds or subtracts 5 from both copies of Passive Perception. Situational
+entries leave it unchanged. Rolls themselves are not resolved.
 
 `grants.speedBonuses` entries add a number (`add`) or the granting class's
 column (`column`) after worn-armor penalties. `requires` accepts `noArmor`,

@@ -54,7 +54,10 @@ func TestConditionAndArmorDisadvantageCancelFeatureAdvantage(t *testing.T) {
 		truth(object(skills["stealth"])["advantage"]) || truth(object(skills["stealth"])["disadvantage"]) {
 		t.Fatal("opposite marks did not cancel", saves["DEX"], skills["stealth"])
 	}
-	if !truth(object(skills["athletics"])["disadvantage"]) || !truth(view(result.Sheet)["attackDisadvantage"]) || !truth(view(result.Sheet)["initiativeAdvantage"]) {
+	if result.Sheet.InitiativeAdvantage || result.Sheet.InitiativeDisadvantage {
+		t.Fatal("the feature's Initiative advantage should cancel the condition's check disadvantage")
+	}
+	if !truth(object(skills["athletics"])["disadvantage"]) || !truth(view(result.Sheet)["attackDisadvantage"]) {
 		t.Fatal("condition disadvantage was not marked", skills["athletics"], view(result.Sheet)["attackDisadvantage"])
 	}
 	situational := 0
@@ -83,6 +86,35 @@ func TestConditionAndArmorDisadvantageCancelFeatureAdvantage(t *testing.T) {
 	if !found {
 		t.Fatal("armor Stealth disadvantage was not listed", view(result.Sheet)["advantages"])
 	}
+}
+
+func TestChecksAffectInitiativeAndPassivePerceptionOnlyWhenApplicable(t *testing.T) {
+	input, records, profile := conditionFixture(t)
+	profile.Constants.PassiveCheckBase = 12
+	sheet := EvaluateCharacter(input, records, profile).Sheet.Calculation
+	base := 12 + sheet.Skills["perception"].Total
+	check := func(adjustment int, initiative, disadvantage bool) {
+		t.Helper()
+		applyRollMarks(sheet, 12)
+		if sheet.Derived.PassivePerception != base+adjustment || sheet.Passives.Perception != base+adjustment ||
+			sheet.InitiativeAdvantage != initiative || sheet.InitiativeDisadvantage != disadvantage {
+			t.Fatalf("entries %+v: passive %d/%d, marks %+v", sheet.Advantages, sheet.Derived.PassivePerception, sheet.Passives.Perception, sheet.RollMarks)
+		}
+	}
+	sheet.Advantages = []character.RollEntry{
+		{On: character.RollCheck, Skills: []string{"stealth"}},
+		{On: character.RollCheck, When: "outside"},
+	}
+	check(0, false, false)
+	sheet.Advantages = append(sheet.Advantages, character.RollEntry{On: character.RollCheck, Abilities: []string{"DEX"}})
+	check(0, true, false)
+	sheet.Advantages = append(sheet.Advantages, character.RollEntry{On: character.RollCheck, Skills: []string{"perception"}})
+	check(5, true, false)
+	sheet.Advantages = append(sheet.Advantages, character.RollEntry{On: character.RollCheck, Mode: character.RollDisadvantage})
+	check(0, false, false)
+	sheet.Advantages = sheet.Advantages[len(sheet.Advantages)-1:]
+	check(-5, false, true)
+	check(-5, false, true)
 }
 
 func TestMalformedConditionRollsFailClosed(t *testing.T) {

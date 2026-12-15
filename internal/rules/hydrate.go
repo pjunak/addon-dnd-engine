@@ -116,10 +116,11 @@ func Hydrate(decisions Object, records Records, ruleset Ruleset) HydrationResult
 		sheet.InitiativeBonuses = rows
 	}
 	hydrateSaves(decisions, sheet, classes, mods, pb, grantSources)
-	hydrateSkills(decisions, sheet, background, mods, pb, grantSources, ruleset)
+	hydrateSkills(decisions, sheet, background, mods, pb, grantSources)
 	hydrateProficiencies(decisions, sheet, classes, background, grantSources)
 	applyGenericGrants(decisions, sheet, species, grantSources, activeModifiers)
 	hydrateAdvantages(sheet, grantSources, activeModifiers, equippedArmor(decisions, records))
+	applyRollMarks(sheet, ruleset.Constants.PassiveCheckBase)
 	hydrateSpellcasting(decisions, sheet, classes, featRecords, records, ruleset, mods, pb)
 	applyCasterGrants(sheet, grantSources, activeModifiers)
 	hydrateFeatureSaveDCs(sheet, grantSources, mods, pb, ruleset)
@@ -421,7 +422,6 @@ func hydrateSkills(
 	mods map[string]int,
 	pb int,
 	sources []grantSource,
-	ruleset Ruleset,
 ) {
 	manual := object(decisions["skillProf"])
 	resolved := stringsOf(decisions["skillProficiencies"])
@@ -474,9 +474,6 @@ func hydrateSkills(
 			Expertise: expert, Total: mods[ability] + multiplier*pb + bonus, Bonuses: bonuses,
 		}
 	}
-	passive := ruleset.Constants.PassiveCheckBase + sheet.Skills["perception"].Total
-	sheet.Passives = character.Passives{Perception: passive}
-	sheet.Derived.PassivePerception = passive
 }
 
 func classProficiencies(record Object, initial bool) Object {

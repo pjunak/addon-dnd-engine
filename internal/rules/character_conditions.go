@@ -154,7 +154,7 @@ func characterConditions(input character.Inputs, records Records, profile Rulese
 	// are recomputed so Advantage and Disadvantage from different sources cancel.
 	if len(rollEntries) > 0 && sheet != nil {
 		sheet.Advantages = append(sheet.Advantages, rollEntries...)
-		applyRollMarks(sheet)
+		applyRollMarks(sheet, profile.Constants.PassiveCheckBase)
 	}
 	result.Explanations["conditions"] = explanation(engineText("Conditions"), engineText("Authored conditions are preserved until explicitly changed. Movement restrictions apply to displayed speeds. Apply the separate D20 adjustment to rolls; ability modifiers, printed roll bonuses and spell save DCs remain unchanged. Situational effects and ending conditions require adjudication. Active items grant their own conditions, one level per item, with no automated effect."), rows, append(append([]character.Term{}, terms...), grantedTerms...), append(append([]character.Reference{}, sources...), grantedSources...))
 	result.Explanations["conditionEffects.d20Adjustment"] = explanation(engineText("D20 roll adjustment"), engineText("Sum of source-declared penalties for active condition levels. Apply once to each D20 Test, including Initiative. This adjustment is not included in printed bonuses or spell save DCs."), -penalty, terms, sources)

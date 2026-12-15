@@ -40,7 +40,6 @@ func hydrateAdvantages(sheet *character.Calculation, sources []grantSource, modi
 	if len(entries) > 0 {
 		sheet.Advantages = entries
 	}
-	applyRollMarks(sheet)
 }
 
 // rollEntry validates one declared roll effect; an unknown roll or mode
@@ -69,7 +68,7 @@ func rollEntry(advantage Object, name string, source character.Source) *characte
 // checkAdvantage or checkDisadvantage on ability rows, and
 // <roll>Advantage or <roll>Disadvantage for attack, initiative, concentration
 // and death save rolls. Situational entries mark nothing.
-func applyRollMarks(sheet *character.Calculation) {
+func applyRollMarks(sheet *character.Calculation, passiveBase int) {
 	type marks struct{ advantage, disadvantage bool }
 	found := map[string]*marks{}
 	mark := func(key string, mode character.RollMode) {
@@ -109,6 +108,10 @@ func applyRollMarks(sheet *character.Calculation) {
 			}
 			for _, ability := range abilities {
 				mark("ability:"+ability, entry.Mode)
+				// Initiative is a Dexterity check, but not a skill check.
+				if ability == "DEX" {
+					mark(string(character.RollInitiative), entry.Mode)
+				}
 			}
 		case character.RollAttack, character.RollInitiative, character.RollConcentration, character.RollDeathSave:
 			mark(string(entry.On), entry.Mode)
@@ -153,6 +156,17 @@ func applyRollMarks(sheet *character.Calculation) {
 			markRoll(&sheet.RollMarks, character.RollKind(kind), advantage)
 		}
 	}
+	// Conditions can cancel a feature's mark on the second pass. Always
+	// start from the check itself, never from an already adjusted passive.
+	perception := sheet.Skills["perception"]
+	passive := passiveBase + perception.Total
+	if perception.Advantage {
+		passive += 5
+	} else if perception.Disadvantage {
+		passive -= 5
+	}
+	sheet.Passives.Perception = passive
+	sheet.Derived.PassivePerception = passive
 }
 
 // markRoll sets the net mark of a roll outside the ability, save and skill rows.

@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +25,15 @@ func TestConditionReferenceLoadsOnlyItsExactRecordAndRetainsSourceIdentity(t *te
 	stored, found := repository.Get("rule", "table-states")
 	if !found || stored.SourceIdentity.ProviderAddonID != "extra-books" || stored.SourceIdentity.ContentRevision != "extra-1" {
 		t.Fatal(stored)
+	}
+	sources["extra-books"].records = append(sources["extra-books"].records, supplementRecord("titles", `{"kind":"rule","ids":["table-states"]}`, `"set":{"name":"Renamed"}`))
+	sources["extra-books"].revision = "supplemented"
+	repository, err = client.Repository(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored, _ = repository.Get("rule", "table-states"); !strings.Contains(string(stored.Value), "Renamed") {
+		t.Fatal("the referenced rule ignored its supplement")
 	}
 	if _, found := repository.Get("rule", "unrelated"); found {
 		t.Fatal("unrelated rule was loaded")

@@ -12,6 +12,7 @@ import (
 // catalog's generation/revision and duplicate identities remain ambiguous.
 func (client *Client) referencedRecord(ctx context.Context, meta *workerrpc.Meta, expected Identity, kind, id string) (Record, bool, error) {
 	members, identities := []*Client{client}, []Identity{expected}
+	supplemented := false
 	if len(client.members) > 0 {
 		catalogs, combined, err := client.catalogs(ctx, meta)
 		if err != nil {
@@ -20,6 +21,7 @@ func (client *Client) referencedRecord(ctx context.Context, meta *workerrpc.Meta
 		if !sameProviderContent(combined.Identity, expected) {
 			return Record{}, false, incompatible("rules sources changed while loading a referenced record")
 		}
+		supplemented = combined.Kinds[supplementKind] > 0
 		members, identities = nil, nil
 		for index, catalog := range catalogs {
 			if catalog.Kinds[kind] > 0 {
@@ -47,6 +49,19 @@ func (client *Client) referencedRecord(ctx context.Context, meta *workerrpc.Meta
 		}
 		record.SourceIdentity = identity
 		selected, found = record, true
+	}
+	if found && supplemented {
+		_, stored, err := client.combinedRecords(ctx, meta, supplementKind)
+		if err != nil {
+			return Record{}, false, err
+		}
+		supplements, err := supplementsFor(stored, kind)
+		if err != nil {
+			return Record{}, false, err
+		}
+		if selected, err = withSupplements(selected, supplements[id]); err != nil {
+			return Record{}, false, err
+		}
 	}
 	return selected, found, nil
 }

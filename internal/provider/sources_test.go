@@ -146,3 +146,66 @@ func TestCombinedSourcesRejectDuplicateRecordsAndProfiles(t *testing.T) {
 		})
 	}
 }
+
+func supplementRecord(id, target, change string) Record {
+	return Record{Kind: "supplement", ID: id, Value: json.RawMessage(`{"kind":"supplement","id":"` + id + `","name":"Addition","target":` + target + `,` + change + `}`)}
+}
+
+func TestSupplementsCompleteEntriesOfOtherSources(t *testing.T) {
+	ctx := context.Background()
+	sources := sourceFixtures(t)
+	sources["foundation"].records = append(sources["foundation"].records,
+		Record{Kind: "spell", ID: "spark", Value: json.RawMessage(`{"kind":"spell","id":"spark","name":"Spark","classes":["wizard"],"level":0}`)},
+		Record{Kind: "spell", ID: "glow", Value: json.RawMessage(`{"kind":"spell","id":"glow","name":"Glow","level":0}`)})
+	books := sources["extra-books"]
+	books.records = append(books.records,
+		supplementRecord("list", `{"kind":"spell","ids":["spark","glow","missing"]}`, `"add":{"classes":["tinker","wizard"]}`),
+		supplementRecord("title", `{"kind":"spell","ids":["spark"]}`, `"set":{"name":"Vela's Spark"}`))
+	client, _ := New(sources, "foundation", "extra-books")
+	repository, err := client.Repository(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type spell struct {
+		Name    string
+		Classes []string
+		Level   *int
+	}
+	read := func(record Record, found bool) spell {
+		t.Helper()
+		var value spell
+		if !found || json.Unmarshal(record.Value, &value) != nil || value.Level == nil || record.ProviderAddonID != "foundation" {
+			t.Fatalf("record=%+v", record)
+		}
+		return value
+	}
+	spark, glow := read(repository.Get("spell", "spark")), read(repository.Get("spell", "glow"))
+	if spark.Name != "Vela's Spark" || strings.Join(spark.Classes, ",") != "wizard,tinker" || glow.Name != "Glow" || strings.Join(glow.Classes, ",") != "tinker,wizard" {
+		t.Fatalf("spark=%+v glow=%+v", spark, glow)
+	}
+	books.records, books.revision = books.records[:1], "without-the-book"
+	if repository, err = client.Repository(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if spark = read(repository.Get("spell", "spark")); spark.Name != "Spark" || strings.Join(spark.Classes, ",") != "wizard" {
+		t.Fatalf("a withheld book still changed the spell: %+v", spark)
+	}
+}
+
+func TestInvalidSupplementsAreRejected(t *testing.T) {
+	for name, record := range map[string]Record{
+		"identity": supplementRecord("bad", `{"kind":"class","ids":["wizard"]}`, `"set":{"id":"other"}`),
+		"target":   supplementRecord("bad", `{"ids":["wizard"]}`, `"set":{"name":"Other"}`),
+		"scalar":   supplementRecord("bad", `{"kind":"class","ids":["wizard"]}`, `"add":{"name":["Other"]}`),
+		"nameless": supplementRecord("bad", `{"kind":"class","ids":["wizard"]}`, `"set":{"name":""}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			sources := sourceFixtures(t)
+			sources["extra-books"].records = append(sources["extra-books"].records, record)
+			client, _ := New(sources, "foundation", "extra-books")
+			if _, err := client.Repository(context.Background(), nil); err == nil {
+				t.Fatal("an invalid supplement was accepted")
+			}
+		})
+	}
+}

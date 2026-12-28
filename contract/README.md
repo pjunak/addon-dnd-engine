@@ -75,6 +75,25 @@ break it gives the warning `rules-data:<kind>:<id>` naming the problem, and the
 well-formed fields still apply. Numbers are read only from JSON numbers; text
 such as `"5"` is not a number.
 
+### Supplements
+
+A source completes an entry another source owns with a `supplement` record:
+
+```json
+{ "id": "…", "kind": "supplement", "name": "…", "book": "…",
+  "target": { "kind": "spell", "ids": ["…"] },
+  "set": { "name": "…" }, "add": { "classes": ["…"] } }
+```
+
+`set` replaces whole top-level fields and `add` appends the values a top-level
+list does not have yet; neither may name `id`, `kind` or `book`. Supplements
+apply in ID order, a `set` before an `add` of the same record, to every entry
+the Engine reads. A target no enabled source has is ignored. The entry keeps its
+own source; withholding the supplement's book withholds the change. A malformed
+supplement makes the rules data incompatible, like a duplicate record ID.
+Records of a single source need no supplements, so the Engine applies them only
+when it combines several.
+
 Inputs contain ordered levels with stable IDs and recorded HP rolls, foundation
 and advancement decisions, spell selections/acquisitions, inventory instances,
 spent resource counters, current/temporary HP, notes and typed DM grants.

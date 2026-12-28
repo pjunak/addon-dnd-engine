@@ -71,6 +71,11 @@ func (client *Client) combinedCatalog(ctx context.Context, meta *workerrpc.Meta)
 func (client *Client) combinedRecords(ctx context.Context, meta *workerrpc.Meta, kind string) (Identity, []Record, error) {
 	client.queryMu.Lock()
 	defer client.queryMu.Unlock()
+	return client.loadCombined(ctx, meta, kind)
+}
+
+// loadCombined runs with queryMu held.
+func (client *Client) loadCombined(ctx context.Context, meta *workerrpc.Meta, kind string) (Identity, []Record, error) {
 	catalogs, catalog, err := client.catalogs(ctx, meta)
 	if err != nil {
 		return Identity{}, nil, err
@@ -95,6 +100,24 @@ func (client *Client) combinedRecords(ctx context.Context, meta *workerrpc.Meta,
 			}
 			owners[record.ID] = member.providerID
 			records = append(records, record)
+		}
+	}
+	if kind != supplementKind && catalog.Kinds[supplementKind] > 0 {
+		identity, stored, err := client.loadCombined(ctx, meta, supplementKind)
+		if err != nil {
+			return Identity{}, nil, err
+		}
+		if identity != catalog.Identity {
+			return Identity{}, nil, incompatible("rules sources changed while loading records")
+		}
+		supplements, err := supplementsFor(stored, kind)
+		if err != nil {
+			return Identity{}, nil, err
+		}
+		for index, record := range records {
+			if records[index], err = withSupplements(record, supplements[record.ID]); err != nil {
+				return Identity{}, nil, err
+			}
 		}
 	}
 	confirmed, err := client.combinedCatalog(ctx, meta)

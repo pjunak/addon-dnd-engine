@@ -17,8 +17,8 @@ func foldSkillName(value string) string {
 	return strings.ToLower(skillNameFolder.Replace(value))
 }
 
-// Provider records and older sheets use spaces, kebab-case and camelCase for
-// the same skill. Normalize for computation without rewriting authored keys.
+// Rules records and characters may write a skill with spaces, in kebab-case or
+// in camelCase. Normalize for computation without rewriting authored keys.
 func canonicalSkill(value string) string {
 	if id, ok := foldedSkills[foldSkillName(value)]; ok {
 		return id

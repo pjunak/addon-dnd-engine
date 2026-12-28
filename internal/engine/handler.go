@@ -98,8 +98,7 @@ func (handler *Handler) HandleRPC(ctx context.Context, request workerrpc.Request
 			ContractVersion string           `json:"contractVersion"`
 			Inputs          character.Inputs `json:"inputs"`
 			Change          json.RawMessage  `json:"change,omitempty"`
-			// TemporaryEffects asks for sheet.temporaryEffects; a caller that
-			// decodes results strictly against an older model leaves it out.
+			// TemporaryEffects asks for sheet.temporaryEffects.
 			TemporaryEffects bool `json:"temporaryEffects,omitempty"`
 		}
 		if jsonexact.Decode(request.Params, &input) != nil || input.ContractVersion != character.ContractVersion {

@@ -119,7 +119,6 @@ type Container struct {
 	ItemID string `json:"itemId,omitempty"`
 }
 type Play struct {
-	// Optional so existing schema-4 characters remain valid without rewriting.
 	Conditions     []Condition         `json:"conditions,omitempty"`
 	Hands          *Hands              `json:"hands,omitempty"`
 	Inspiration    *bool               `json:"inspiration,omitempty"`

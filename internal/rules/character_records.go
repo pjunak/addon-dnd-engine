@@ -8,7 +8,7 @@ import (
 // A character evaluation owns this cache. Source identity and policy are supplied
 // by its provider snapshot; no decoded values survive into a later evaluation.
 // Every reader shares the decoded records, so rules treat them as read-only and
-// copy one (copyRecordObject) before changing it. Tests verify this.
+// copy one (copyJSONObject) before changing it. Tests verify this.
 type characterRecordSnapshot struct {
 	source  Records
 	objects map[string]Object
@@ -87,28 +87,3 @@ func (records *characterRecordSnapshot) recordCatalog(kind string) []Object {
 // verifyRecords lets tests check, after each evaluation, that no rule changed
 // a shared record.
 var verifyRecords func(*characterRecordSnapshot)
-
-// Individual lookups may be modified by calculations, so they stay detached.
-func copyRecordObject(value Object) Object {
-	result := make(Object, len(value))
-	for key, child := range value {
-		result[key] = copyRecordValue(child)
-	}
-	return result
-}
-func copyRecordValue(value any) any {
-	switch value := value.(type) {
-	case Object:
-		return copyRecordObject(value)
-	case map[string]any:
-		return map[string]any(copyRecordObject(Object(value)))
-	case []any:
-		result := make([]any, len(value))
-		for index, child := range value {
-			result[index] = copyRecordValue(child)
-		}
-		return result
-	default:
-		return value
-	}
-}

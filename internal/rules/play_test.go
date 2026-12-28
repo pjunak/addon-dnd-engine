@@ -211,7 +211,7 @@ func applyPlayFixture(decisions, change Object, records Records, profile Ruleset
 	}
 	// Resolved feats are computation output, never authored feats.
 	if authored, exists := decisions["feats"]; exists {
-		next["feats"] = cloneValue(authored)
+		next["feats"] = copyJSONValue(authored)
 	} else {
 		delete(next, "feats")
 	}

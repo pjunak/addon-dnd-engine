@@ -8,12 +8,8 @@ import (
 	"github.com/pjunak/addon-dnd-engine/character"
 )
 
-// BuilderGuidance is a read-only companion to the stable Builder plan. It keeps
+// builderGuidance is a read-only companion to the Builder plan. It keeps
 // completion and option policy out of UI consumers without changing decisions.
-func BuilderGuidance(decisions Object, plan character.Plan, records Records, profile Ruleset) character.Guidance {
-	return builderGuidance(decisions, plan, records, profile, nil)
-}
-
 func builderGuidance(decisions Object, plan character.Plan, records Records, profile Ruleset, choiceOptions map[string][]character.Option) character.Guidance {
 	normalized := NormalizeBuilderDecisions(decisions, records, profile)
 	hydrated := Hydrate(normalized, records, profile)

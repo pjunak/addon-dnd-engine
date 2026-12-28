@@ -106,17 +106,7 @@ func applyFeatureAbilityBonuses(copy Object, records Records) {
 	}
 }
 
-func ApplyBuilderChoice(
-	decisions Object,
-	change Object,
-	records Records,
-	ruleset Ruleset,
-) Object {
-	return applyOwnedBuilderChoice(cloneObjectDeep(decisions), change, records, BuilderPlan(decisions, records, ruleset))
-}
-
-// The caller owns this decision map. Character input decoding already creates
-// one; the public choice operation detaches its caller's map before entering.
+// The caller owns this decision map; character input decoding creates one.
 func applyOwnedBuilderChoice(copy, change Object, records Records, plan character.Plan) Object {
 	choiceID := text(change["choiceId"])
 	if choiceID == "" {
@@ -750,10 +740,6 @@ func cloneObjectDeep(source Object) Object {
 		return Object{}
 	}
 	return copyJSONObject(source)
-}
-
-func cloneValue(source any) any {
-	return copyJSONValue(source)
 }
 
 func copyCounts(source map[string]int) map[string]int {

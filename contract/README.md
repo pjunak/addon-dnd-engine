@@ -328,7 +328,7 @@ field.
 
 Optional `inputs.play.conditions` contains ordered, distinct `{id,level}` rows.
 The complete rules profile may name a `constants.character.conditionRules`
-record with closed `conditionDefinitions`; [the provider field contract](../../addon-dnd-2024-compendium/data/SCHEMA.md#condition-definitions)
+record with closed `conditionDefinitions`; [the provider field contract](../../addon-dnd-5.5e-srd/data/SCHEMA.md#condition-definitions)
 owns these source facts. No catalog or edition defaults are embedded in the
 Engine. Unknown IDs, duplicates and invalid levels block saving without changing
 input. Missing/malformed definitions offer no choices; saved selections remain
@@ -927,7 +927,7 @@ A recalculation is detached and never heals or otherwise edits authored play.
 declared reference kind and armor type. Shields alone do not satisfy it.
 Unknown or malformed conditions remain inactive. The saved AC explanation
 retains applied/inactive terms and source references; maximum HP retains
-fixed-grant terms. See the provider's [field shapes](../../addon-dnd-2024-compendium/data/SCHEMA.md).
+fixed-grant terms. See the provider's [field shapes](../../addon-dnd-5.5e-srd/data/SCHEMA.md).
 Neither the Engine nor the sheet identifies these rules by feat or book ID.
 
 ### Class tables and conditional bonuses

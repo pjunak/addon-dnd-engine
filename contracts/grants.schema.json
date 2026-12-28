@@ -734,12 +734,6 @@
         "attunementLimit": {
           "type": "integer"
         },
-        "bonuses": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "type": "object"
-        },
         "carryingSizeSteps": {
           "type": "integer"
         },
@@ -1453,12 +1447,6 @@
     },
     "attunementLimit": {
       "type": "integer"
-    },
-    "bonuses": {
-      "additionalProperties": {
-        "type": "integer"
-      },
-      "type": "object"
     },
     "carryingSizeSteps": {
       "type": "integer"

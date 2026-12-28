@@ -1,9 +1,6 @@
 package character
 
-import (
-	"slices"
-	"sort"
-)
+import "sort"
 
 // Every closed set is a named string type whose values are listed once, in a
 // map literal the exhaustive linter checks. Valid reports membership and
@@ -384,6 +381,3 @@ func (ItemReason) EnumValues() []string { return sortedValues(itemReasons) }
 
 // Abilities lists the six ability IDs in sheet order.
 var Abilities = []string{"STR", "DEX", "CON", "INT", "WIS", "CHA"}
-
-// IsAbility reports whether id is an ability ID.
-func IsAbility(id string) bool { return slices.Contains(Abilities, id) }

@@ -155,7 +155,7 @@ behaviour change, regenerate it with
 diff. The installed suites exercise current characters and package lifecycle
 separately.
 
-Content coverage is indexed in the provider's [coverage document](../../addon-dnd-2024-compendium/data/COVERAGE.md).
+Content coverage is indexed in the provider's [coverage document](../../addon-dnd-2024-books/data/COVERAGE.md).
 Record prose, tactical adjudication and undeclared effects must not be presented
 as fully automated mechanics. New mechanics require source fields, interpretation
 and regression evidence together.

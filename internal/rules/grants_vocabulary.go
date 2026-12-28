@@ -61,7 +61,6 @@ type Grants struct {
 	CarryingSizeSteps       int                   `json:"carryingSizeSteps,omitempty"`
 	WeaponMasterySlots      int                   `json:"weaponMasterySlots,omitempty"`
 	Conditions              []GrantedCondition    `json:"conditions,omitempty"`
-	Bonuses                 map[string]int        `json:"bonuses,omitempty"`
 	UnquantifiableModifiers []string              `json:"unquantifiable_modifiers,omitempty"`
 }
 

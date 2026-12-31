@@ -124,6 +124,13 @@ func evaluateCharacter(input character.Inputs, records Records, profile Ruleset,
 			}
 		}
 	}
+	// Single tools and weapons a character is trained with are named by their
+	// records; categories such as simple weapons have none.
+	for kind, ids := range map[string][]string{"tool": sheet.Proficiencies.Tools, "weapon": sheet.Proficiencies.Weapons} {
+		for _, id := range ids {
+			recordByID(tracked, kind, id)
+		}
+	}
 	if selections := characterSelections(decisions, result.Plan, result.Guidance, tracked); len(selections) > 0 {
 		sheet.Selections = selections
 	}

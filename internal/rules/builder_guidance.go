@@ -65,7 +65,12 @@ func builderGuidance(decisions Object, plan character.Plan, records Records, pro
 			if groupIndex == 2 {
 				section, tab = 1, choice.ClassID
 			}
-			add(section, entry.Done, choice.ID, entry.LabelKey, tab, choiceSourceLevel(choice), labelArgs(entry.LabelArgs)...)
+			issue := add(section, entry.Done, choice.ID, entry.LabelKey, tab, choiceSourceLevel(choice), labelArgs(entry.LabelArgs)...)
+			// Languages change nothing the sheet computes, so a character
+			// without them can still be played.
+			if issue != nil && choice.ID == originLanguagesChoice {
+				issue.Severity = character.SeverityWarning
+			}
 		}
 	}
 	for _, selected := range plan.Classes {

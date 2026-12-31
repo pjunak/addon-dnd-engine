@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/pjunak/addon-dnd-engine/character"
 )
 
 type Ruleset struct {
@@ -175,6 +178,46 @@ type BuilderPolicy struct {
 	AbilityScoreAdvancement AbilityScoreAdvancement `json:"abilityScoreAdvancement"`
 	BackgroundAbilityGrant  json.RawMessage         `json:"backgroundAbilityGrant"`
 	SpeciesAbilityGrant     json.RawMessage         `json:"speciesAbilityGrant"`
+	// Optional: when present every character knows and chooses these languages.
+	Languages *OriginLanguages `json:"languages,omitempty"`
+}
+
+// OriginLanguages are the languages every character knows, and how many more
+// their player chooses from a list at character creation.
+type OriginLanguages struct {
+	Known  []string `json:"known"`
+	Choose int      `json:"choose"`
+	From   []string `json:"from"`
+}
+
+// originLanguagesChoice identifies the ruleset's language choice in a build.
+const originLanguagesChoice = "origin:languages"
+
+func (languages *OriginLanguages) choice() []character.PlanChoice {
+	if languages == nil || languages.Choose == 0 {
+		return nil
+	}
+	return []character.PlanChoice{{
+		ID: originLanguagesChoice, Kind: character.ChoiceLanguages, Count: languages.Choose,
+		From: slices.Clone(languages.From), Prompt: "Languages",
+	}}
+}
+
+func (languages *OriginLanguages) validate() error {
+	if languages == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, id := range append(slices.Clone(languages.Known), languages.From...) {
+		if !validStableID(id) || seen[id] {
+			return errors.New("origin languages must be distinct IDs")
+		}
+		seen[id] = true
+	}
+	if languages.Choose < 0 || languages.Choose > len(languages.From) {
+		return errors.New("origin languages offer too few options")
+	}
+	return nil
 }
 
 type AbilityScoreAdvancement struct {
@@ -478,7 +521,7 @@ func validateBuilder(builder BuilderPolicy, constants RulesetConstants) error {
 	if err := validateOriginGrant(builder.SpeciesAbilityGrant); err != nil {
 		return fmt.Errorf("species ability grant: %w", err)
 	}
-	return nil
+	return builder.Languages.validate()
 }
 
 func validateOriginGrant(body json.RawMessage) error {

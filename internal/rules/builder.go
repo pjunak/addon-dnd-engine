@@ -3,6 +3,7 @@ package rules
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,7 +29,7 @@ func BuilderPlan(decisions Object, records Records, ruleset Ruleset) character.P
 		},
 		AbilityScoreRange:      character.Range{Min: 1, Max: ruleset.Constants.AbilityCapHard},
 		ClassChoices:           classChoices,
-		CreationChoices:        collectCreationChoices(decisions, records, classChoices),
+		CreationChoices:        append(collectCreationChoices(decisions, records, classChoices), ruleset.Builder.Languages.choice()...),
 		CreationAbilityChoices: collectCreationAbilityChoices(decisions, records, ruleset),
 	}
 	for index := range plan.ClassChoices {
@@ -63,7 +64,11 @@ func NormalizeBuilderDecisions(decisions Object, records Records, ruleset Rulese
 		baseStats[ability] = score
 	}
 	copy["baseStats"] = baseStats
-	for key, value := range resolveBuilderChoices(copy, plan, records) {
+	resolved := resolveBuilderChoices(copy, plan, records)
+	if languages := ruleset.Builder.Languages; languages != nil {
+		resolved["languageProficiencies"] = anyStrings(unique(append(slices.Clone(languages.Known), stringsOf(resolved["languageProficiencies"])...)))
+	}
+	for key, value := range resolved {
 		copy[key] = value
 	}
 	acquisitions := []any{}

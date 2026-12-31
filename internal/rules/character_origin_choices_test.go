@@ -198,3 +198,33 @@ func TestSkillUpgradeChoiceGivesProficiencyOrExpertise(t *testing.T) {
 		t.Fatalf("already proficient skill = %+v", perception)
 	}
 }
+
+func TestRulesetLanguagesAreKnownAndChosenWithoutBlockingPlay(t *testing.T) {
+	input, source, profile := characterFixture(t)
+	if result := EvaluateCharacter(input, source, profile); len(result.Sheet.Languages) != 0 || result.Guidance.Choices[originLanguagesChoice].Required != 0 {
+		t.Fatal("a ruleset without languages offered them", result.Sheet.Languages)
+	}
+	profile.Builder.Languages = &OriginLanguages{Known: []string{"common"}, Choose: 2, From: []string{"dwarvish", "common-sign-language", "orc"}}
+	result := EvaluateCharacter(input, source, profile)
+	guidance := result.Guidance.Choices[originLanguagesChoice]
+	if !result.Ready || !reflect.DeepEqual(result.Sheet.Languages, []string{"common"}) || guidance.Required != 2 || guidance.Done || len(guidance.Options) != 3 {
+		t.Fatalf("before choosing: ready %v, languages %v, guidance %+v, issues %+v", result.Ready, result.Sheet.Languages, guidance, result.Issues)
+	}
+	input.Build.Choices = append(input.Build.Choices,
+		character.Choice{ID: originLanguagesChoice, Slot: 0, Value: mustJSON("orc")},
+		character.Choice{ID: originLanguagesChoice, Slot: 1, Value: mustJSON("dwarvish")})
+	result = EvaluateCharacter(input, source, profile)
+	if !result.Guidance.Choices[originLanguagesChoice].Done || !reflect.DeepEqual(result.Sheet.Languages, []string{"common", "orc", "dwarvish"}) {
+		t.Fatal("the chosen languages are missing", result.Sheet.Languages, result.Issues)
+	}
+	input.Build.Choices[len(input.Build.Choices)-1].Value = mustJSON("infernal")
+	if result = EvaluateCharacter(input, source, profile); result.Ready {
+		t.Fatal("a language outside the list was accepted", result.Sheet.Languages)
+	}
+	for _, broken := range []*OriginLanguages{{Known: []string{"common"}, From: []string{"common"}}, {Choose: 2, From: []string{"orc"}}} {
+		profile.Builder.Languages = broken
+		if profile.Validate() == nil {
+			t.Fatalf("accepted %+v", broken)
+		}
+	}
+}

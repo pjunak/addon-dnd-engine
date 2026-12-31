@@ -1052,6 +1052,11 @@ and appear in `sheet.weapons` with `featureAttack` and `source` in place of
 `ref`. The lowest `grants.criticalRange` gives every attack row
 `criticalRange` (Improved Critical).
 
+When the ruleset declares `builder.languages` (`{known, choose, from}`), every
+character knows the `known` languages and `plan.creationChoices` ends with the
+choice `origin:languages` of `choose` more. Leaving it open is a warning, so a
+character without them can still be played.
+
 When the ruleset declares `constants.meleeReach` (`{base, reachBonus}`), melee
 weapons and the unarmed strike give their `reach`, with `reachBonus` added for
 the `reach` property. A ranged weapon's `rangeNormalLong` and a thrown weapon's

@@ -243,6 +243,7 @@ type ActivationGrant struct {
 	ExclusiveGroup string               `json:"exclusiveGroup,omitempty"`
 	Extends        *TextOrList          `json:"extends,omitempty"`
 	While          *TextOrList          `json:"while,omitempty"`
+	PerWeapon      bool                 `json:"perWeapon,omitempty"`
 	Restrictions   *ArmorCondition      `json:"restrictions,omitempty"`
 	Modifiers      []ActivationModifier `json:"modifiers,omitempty"`
 }

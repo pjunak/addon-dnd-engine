@@ -2,6 +2,7 @@ package rules
 
 import (
 	"github.com/pjunak/addon-dnd-engine/character"
+	"strings"
 )
 
 // ApplyCharacterPlay applies one play command. It is the only dispatcher of
@@ -402,6 +403,15 @@ func toggleFeature(decisions Object, sheet *character.Calculation, command chara
 			for _, activation := range sheet.Activations {
 				if activation.ExclusiveGroup != nil && *activation.ExclusiveGroup == *group {
 					delete(active, activation.Key)
+				}
+			}
+		}
+		// A per-weapon activation also ends on a weapon no longer carried.
+		if strings.Contains(command.Key, "#") {
+			base := weaponActivationBase(command.Key)
+			for key := range active {
+				if weaponActivationBase(key) == base {
+					delete(active, key)
 				}
 			}
 		}

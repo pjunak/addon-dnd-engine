@@ -1,6 +1,11 @@
 package rules
 
-import "github.com/pjunak/addon-dnd-engine/character"
+import (
+	"slices"
+	"strings"
+
+	"github.com/pjunak/addon-dnd-engine/character"
+)
 
 type grantSource struct {
 	Record Object
@@ -172,18 +177,29 @@ func activeGrantModifiers(
 	extensions := []deferred{}
 	dependents := []deferred{}
 	applyModifiers := func(activation Object, source grantSource, name string) {
+		weapon := text(activation["itemId"])
 		for _, modifier := range objects(activation["modifiers"]) {
 			if text(modifier["target"]) == "attack" {
 				modifier = resolveAttackColumns(modifier, source, classes)
 			} else {
 				modifier = cloneObject(modifier)
 			}
+			if weapon != "" {
+				modifier["itemId"] = weapon
+			}
 			modifiers = append(modifiers, activeModifier{fields: modifier, name: name, source: source.Source, classID: sourceClassID(source)})
 		}
 	}
 	for _, source := range sources {
-		declared := append(append([]Object(nil), objects(source.Record["activations"])...),
-			objects(source.Grants["activations"])...)
+		declared := []Object{}
+		for _, activation := range append(append([]Object(nil), objects(source.Record["activations"])...),
+			objects(source.Grants["activations"])...) {
+			if truth(activation["perWeapon"]) && text(activation["id"]) != "" {
+				declared = append(declared, weaponActivations(activation, grantOwner(source.Source), active, decisions, records, armor)...)
+			} else {
+				declared = append(declared, activation)
+			}
+		}
 		for _, activation := range declared {
 			id := text(activation["id"])
 			if integer(activation["minLevel"], 1) > source.Level {
@@ -200,6 +216,10 @@ func activeGrantModifiers(
 			}
 			key := grantOwner(source.Source) + ":" + id
 			available := armorRequirementMet(activation["restrictions"], armor)
+			if truth(activation["perWeapon"]) {
+				key = weaponActivationKey(key, text(activation["itemId"]))
+				available = available && text(activation["itemId"]) != ""
+			}
 			enabled := truth(active[key]) && available
 			activations = append(activations, character.Activation{
 				Key: key, ID: id, Name: firstText(activation["name"], id),
@@ -245,6 +265,54 @@ func activeGrantModifiers(
 	}
 	sheet.Activations = activations
 	return modifiers
+}
+
+// weaponActivationKey is the key of a per-weapon activation's toggle for one
+// owned weapon; without a weapon it is the key of the unavailable placeholder.
+func weaponActivationKey(key, itemID string) string { return key + "#" + itemID }
+
+// weaponActivationBase is the activation key a per-weapon toggle belongs to.
+func weaponActivationBase(key string) string {
+	base, _, _ := strings.Cut(key, "#")
+	return base
+}
+
+// weaponActivations offers a perWeapon activation once for each held weapon
+// its modifiers match, and for the weapon it is on for while that is carried.
+// The toggles exclude each other, so turning on another weapon ends the first.
+// Without such a weapon one unavailable toggle keeps the feature listed.
+func weaponActivations(activation Object, owner string, active, decisions Object, records Records, armor armorState) []Object {
+	key := owner + ":" + text(activation["id"])
+	offer := func(itemID, name string) Object {
+		toggle := cloneObject(activation)
+		if itemID != "" {
+			toggle["itemId"] = itemID
+			toggle["name"] = firstText(activation["name"], activation["id"]) + ": " + name
+		}
+		if text(activation["exclusiveGroup"]) == "" {
+			toggle["exclusiveGroup"] = key
+		}
+		return toggle
+	}
+	result := []Object{}
+	for _, item := range objects(decisions["inventory"]) {
+		id, location := text(item["id"]), firstText(item["location"], "pack")
+		held := location == "equipped" || location == "ready"
+		if id == "" || location == "stored" || !held && !truth(active[weaponActivationKey(key, id)]) {
+			continue
+		}
+		record := inventoryRecord(item, records, "weapon")
+		if record == nil || !slices.ContainsFunc(objects(activation["modifiers"]), func(modifier Object) bool {
+			return attackRuleApplies(modifier, attackSubject{record: record, itemID: id}, "", armor)
+		}) {
+			continue
+		}
+		result = append(result, offer(id, firstText(item["name"], record["name"], id)))
+	}
+	if len(result) == 0 {
+		result = append(result, offer("", ""))
+	}
+	return result
 }
 
 // activationIDs reads an activation reference: one ID or a list of them.

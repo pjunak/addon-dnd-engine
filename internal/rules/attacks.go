@@ -54,9 +54,10 @@ func collectAttackRules(sources []grantSource, classes []resolvedClass, modifier
 
 // attackSubject is what an attack is made with: a weapon record, the
 // ruleset's unarmed strike, or an attack a feature declares (featureID, with
-// the feature's grant source).
+// the feature's grant source). itemID is the owned weapon's instance.
 type attackSubject struct {
 	record    Object
+	itemID    string
 	unarmed   bool
 	featureID string
 	source    *character.Source
@@ -115,6 +116,10 @@ func attackFilterMatches(filter Object, subject attackSubject, ability string) b
 
 func attackRuleApplies(rule Object, subject attackSubject, ability string, armor armorState) bool {
 	if truth(rule["inactive"]) || !armorRequirementMet(rule["requires"], armor) {
+		return false
+	}
+	// A per-weapon activation covers the one weapon it was turned on for.
+	if chosen := text(rule["itemId"]); chosen != "" && chosen != subject.itemID {
 		return false
 	}
 	filters := objects(rule["match"])

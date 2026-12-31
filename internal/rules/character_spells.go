@@ -144,6 +144,14 @@ func validateCharacterSpells(input character.Inputs, records Records, result *ch
 	for _, activation := range sheet.Activations {
 		activations[activation.Key] = activation
 	}
+	// A per-weapon activation ends when its weapon is gone, and one turned on
+	// without a weapon has no effect; neither blocks the character.
+	perWeapon := map[string]bool{}
+	for key := range activations {
+		if strings.Contains(key, "#") {
+			perWeapon[weaponActivationBase(key)] = true
+		}
+	}
 	groups := map[string]string{}
 	for _, key := range sortedKeys(input.Play.ActiveFeatures) {
 		enabled := input.Play.ActiveFeatures[key]
@@ -151,6 +159,9 @@ func validateCharacterSpells(input character.Inputs, records Records, result *ch
 			continue
 		}
 		activation, exists := activations[key]
+		if !exists && perWeapon[weaponActivationBase(key)] {
+			continue
+		}
 		if !exists || !activation.Available {
 			block("activation:"+key, engineText("An active feature is unavailable with the current build or equipment."))
 		}

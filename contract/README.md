@@ -710,7 +710,12 @@ them) keeps its own toggle and `exclusiveGroup`, for an option chosen each time
 another feature is used, such as a Rage aspect. Its modifiers apply, and the
 projection reports it `active`, only while one of those activations is also
 on; ending that activation keeps the option's toggle, so the same choice
-applies again when it is turned back on.
+applies again when it is turned back on. An activation with `perWeapon: true`
+affects one weapon the character holds (Sacred Weapon): the projection lists one
+toggle for each held weapon its modifiers `match`, keyed `<key>#<item instance>`
+and named after the weapon, and turning one on ends the others. It stays on
+while that weapon is carried. With no such weapon held it lists one unavailable
+toggle.
 
 Copying requires a unique acquisition ID and the profile's GP cost. An optional
 owned scroll must explicitly name the spell, and one instance is consumed in
@@ -801,7 +806,7 @@ choice bounded to level 0 needs neither, and nor do fixed `ids` that the
 Engine reads as cantrips; it cannot judge a spell missing from the rules data.
 Spell `free`, `alwaysPrepared`, `classId`, `maxSpellLevel: "class"` and
 `levelReplacements`, and activation `extends`, `while`, `exclusiveGroup`,
-`resource`, `restrictions` and `minLevel`, are refused: they match across
+`perWeapon`, `resource`, `restrictions` and `minLevel`, are refused: they match across
 sources or spend spell slots. For the same reason an item's toggle never
 satisfies another source's `extends` or `while`.
 

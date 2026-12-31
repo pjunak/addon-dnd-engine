@@ -123,6 +123,9 @@
         "name": {
           "type": "string"
         },
+        "perWeapon": {
+          "type": "boolean"
+        },
         "resource": {
           "oneOf": [
             {

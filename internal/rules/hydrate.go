@@ -804,7 +804,7 @@ func hydrateWeaponsAndAttunement(
 		if record == nil {
 			continue
 		}
-		subject := attackSubject{record: record}
+		subject := attackSubject{record: record, itemID: text(item["id"])}
 		if text(item["baseRef"]) != "" {
 			subject.item = &attackItem{name: firstText(item["name"], record["name"]), bonus: integer(item["gearBonus"], 0), source: inventorySource(item)}
 		}

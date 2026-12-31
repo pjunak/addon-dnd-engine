@@ -132,3 +132,89 @@ func TestWhileOptionsApplyOnlyDuringTheirActivationAndKeepTheChoice(t *testing.T
 		t.Fatal("while options lost their exclusive group", resistances, result.Inputs.Play.ActiveFeatures)
 	}
 }
+
+// Sacred Weapon imbues one held weapon, so each held weapon has its own toggle.
+func TestPerWeaponActivationAffectsOneChosenWeapon(t *testing.T) {
+	input, records, profile := activationFixture(t)
+	records.byKind["feature"]["fighter-blessing"] = mustJSON(Object{"id": "fighter-blessing", "kind": "feature", "name": "Blessing", "classId": "fighter", "level": 1,
+		"activations": []any{Object{"id": "blessing", "name": "Blessing", "perWeapon": true, "resource": "fury", "modifiers": []any{
+			Object{"target": "attack", "attackBonus": 5, "match": []any{Object{"range": "melee", "unarmed": false}}}}}}})
+	weapon := func(id, name, reach string) Object {
+		return Object{"id": id, "kind": "weapon", "name": name, "category": "simple", "range": reach, "damage": "1d4", "damageType": "piercing", "properties": []any{"light"}}
+	}
+	records.byKind["weapon"] = map[string]json.RawMessage{
+		"pick": mustJSON(weapon("pick", "Pick", "melee")), "club": mustJSON(weapon("club", "Club", "melee")), "bow": mustJSON(weapon("bow", "Bow", "ranged")),
+	}
+	const key = "feature:fighter-blessing:blessing"
+	evaluate := func() character.Result {
+		t.Helper()
+		result := EvaluateCharacter(input, records, profile)
+		if !result.Ready {
+			t.Fatal("the character is blocked", result.Issues)
+		}
+		return result
+	}
+	offered := func(result character.Result) map[string]character.Activation {
+		rows := map[string]character.Activation{}
+		for _, activation := range result.Sheet.Activations {
+			if activation.ID == "blessing" {
+				rows[activation.Key] = activation
+			}
+		}
+		return rows
+	}
+	bonus := func(result character.Result, itemID string) int {
+		for _, attack := range result.Sheet.Weapons {
+			if attack.ItemID == itemID {
+				return attack.AttackBonus
+			}
+		}
+		t.Fatal("no attack with", itemID)
+		return 0
+	}
+
+	// A switch saved before the weapon could be chosen neither works nor blocks.
+	input.Play.ActiveFeatures = map[string]bool{key: true}
+	if rows := offered(evaluate()); len(rows) != 1 || rows[key+"#"].Available || rows[key+"#"].Active || rows[key+"#"].Name != "Blessing" {
+		t.Fatalf("without a weapon = %+v", rows)
+	}
+	item := func(id, ref, location string) character.Item {
+		return character.Item{ID: id, Name: ref, Reference: &character.Reference{Kind: "weapon", ID: ref}, Quantity: 1, Location: location}
+	}
+	input.Play.Inventory = []character.Item{item("one", "pick", "equipped"), item("two", "club", "equipped"), item("three", "bow", "carried")}
+	plain := evaluate()
+	rows := offered(plain)
+	if len(rows) != 2 || !rows[key+"#one"].Available || rows[key+"#one"].Name != "Blessing: pick" || rows[key+"#one"].Active || rows[key+"#two"].Active {
+		t.Fatalf("held weapons = %+v", rows)
+	}
+	toggle := func(itemID string) character.Result {
+		t.Helper()
+		result, err := applyPlay(input, Object{"operation": "toggle-feature", "key": key + "#" + itemID, "enabled": true}, records, profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input = result.Inputs
+		return result
+	}
+	first := toggle("one")
+	if bonus(first, "one") != bonus(plain, "one")+5 || bonus(first, "two") != bonus(plain, "two") {
+		t.Fatal("the bonus must apply to the chosen weapon only", bonus(first, "one"), bonus(first, "two"))
+	}
+	second := toggle("two")
+	if rows = offered(second); rows[key+"#one"].Active || !rows[key+"#two"].Active || bonus(second, "one") != bonus(plain, "one") || input.Play.ResourceUses["fury"] != 2 {
+		t.Fatalf("choosing another weapon = %+v, uses %v", rows, input.Play.ResourceUses)
+	}
+	// It stays on while the weapon is carried, and ends without it.
+	input.Play.Inventory[1].Location = "carried"
+	if rows = offered(evaluate()); !rows[key+"#two"].Active {
+		t.Fatalf("stowed weapon = %+v", rows)
+	}
+	input.Play.Inventory[1].Location = "stored"
+	if rows = offered(evaluate()); len(rows) != 1 || rows[key+"#one"].Active {
+		t.Fatalf("weapon left behind = %+v", rows)
+	}
+	toggle("one")
+	if len(input.Play.ActiveFeatures) != 1 {
+		t.Fatal("the weapon left behind stayed chosen", input.Play.ActiveFeatures)
+	}
+}

@@ -53,7 +53,7 @@ func characterEffectSources(input character.Inputs, records Records) []character
 			continue
 		}
 		record := recordByID(records, item.Reference.Kind, item.Reference.ID)
-		if text(record["characterMechanics"]) != "complete" {
+		if text(record["characterMechanics"]) == "narrative" {
 			continue
 		}
 		var effects []character.Effect
@@ -73,7 +73,7 @@ func characterItemName(item character.Item, record Object) string {
 }
 
 // characterItemGrantSources lists, in inventory order, each owned magic item
-// whose complete record declares valid grants, as {source, grants, active}.
+// whose record declares valid grants, as {source, grants, active}.
 // The source is {type: "item", id: <instance>, name, ref}. An inactive item
 // keeps only its resources, so its spent uses stay listed and recover on rests.
 func characterItemGrantSources(input character.Inputs, records Records) []any {
@@ -84,7 +84,7 @@ func characterItemGrantSources(input character.Inputs, records Records) []any {
 			continue
 		}
 		record := recordByID(records, item.Reference.Kind, item.Reference.ID)
-		if text(record["characterMechanics"]) != "complete" {
+		if text(record["characterMechanics"]) == "narrative" {
 			continue
 		}
 		grants, valid := characterItemGrants(record, records)
@@ -157,25 +157,28 @@ func validateCharacterItemMechanics(item character.Item, record Object, input ch
 		validateCharacterItemForm(item, records, result)
 	}
 	status := text(record["characterMechanics"])
-	if status == "complete" || status == "narrative" {
-		if status == "narrative" && (len(values(record["characterEffects"])) > 0 || record["grants"] != nil || base != nil && len(base.bonuses) > 0 || focus != nil) {
+	if status == "narrative" {
+		if len(values(record["characterEffects"])) > 0 || record["grants"] != nil || base != nil && len(base.bonuses) > 0 || focus != nil {
 			addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("A narrative-only item cannot declare mechanical effects."), "blocker", item.Reference)
 		}
-		if status == "complete" {
-			var effects []character.Effect
-			body, _ := json.Marshal(record["characterEffects"])
-			if json.Unmarshal(body, &effects) != nil {
-				addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("The item declares malformed character effects."), "blocker", item.Reference)
-			}
-			for _, effect := range effects {
-				if !validCharacterEffect(effect) {
-					addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("This item declares an unsupported effect; its source needs correction."), "blocker", item.Reference)
-				}
-			}
-			if _, valid := characterItemGrants(record, records); !valid {
+		return
+	}
+	if record["characterEffects"] != nil {
+		var effects []character.Effect
+		body, _ := json.Marshal(record["characterEffects"])
+		if json.Unmarshal(body, &effects) != nil {
+			addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("The item declares malformed character effects."), "blocker", item.Reference)
+		}
+		for _, effect := range effects {
+			if !validCharacterEffect(effect) {
 				addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("This item declares an unsupported effect; its source needs correction."), "blocker", item.Reference)
 			}
 		}
+	}
+	if _, valid := characterItemGrants(record, records); !valid {
+		addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("This item declares an unsupported effect; its source needs correction."), "blocker", item.Reference)
+	}
+	if status == "complete" {
 		return
 	}
 	for _, grant := range activeCharacterGrants(input) {
@@ -183,7 +186,7 @@ func validateCharacterItemMechanics(item character.Item, record Object, input ch
 			return
 		}
 	}
-	addCharacterIssue(result, "item-mechanics:"+item.ID, "inventory", engineText("This item's character mechanics are not structured. A versioned source definition or explicit typed DM adjustment is required before use."), "blocker", item.Reference)
+	addCharacterIssue(result, "item-mechanics:"+item.ID, "inventory", engineText("The sheet does not calculate everything this item does. Read its text for the rest."), character.SeverityInfo, item.Reference)
 }
 
 // itemGrantLimit bounds every list an item's grants declare.

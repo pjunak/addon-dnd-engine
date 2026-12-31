@@ -355,7 +355,7 @@
       "This granted spell is unavailable in the selected rules data.": "Toto získané kouzlo není ve vybraných pravidlech dostupné.",
       "This item declares an unsupported effect; its source needs correction.": "Předmět obsahuje nepodporovaný účinek. Je nutné opravit jeho zdroj.",
       "This item does not declare an attunement requirement.": "Tento předmět nemá uveden požadavek na sladění.",
-      "This item's character mechanics are not structured. A versioned source definition or explicit typed DM adjustment is required before use.": "Mechanika tohoto předmětu nemá strukturovanou definici. Před použitím je nutná verzovaná definice zdroje nebo výslovná typovaná úprava PJ.",
+      "The sheet does not calculate everything this item does. Read its text for the rest.": "Deník nepočítá všechno, co tento předmět umí. Zbytek najdeš v jeho textu.",
       "This prerequisite needs recorded DM adjudication: unsupported rule predicate": "Tento předpoklad vyžaduje zaznamenané rozhodnutí PJ: nepodporovaná podmínka pravidla",
       "This prerequisite needs recorded DM adjudication: {0}": "Tento předpoklad vyžaduje zaznamenané rozhodnutí PJ: {0}",
       "This roll has already been recorded.": "Tento hod již byl zaznamenán.",

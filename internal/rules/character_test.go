@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/pjunak/addon-dnd-engine/character"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -271,8 +272,14 @@ func TestCharacterItemsShareEffectsWithoutForgingDMGrants(t *testing.T) {
 	record := recordByID(records, "magic-item", ref.ID)
 	delete(record, "characterMechanics")
 	records.byKind["magic-item"][ref.ID], _ = json.Marshal(record)
-	if EvaluateCharacter(input, records, profile).Ready {
-		t.Fatal("unstructured magic item accepted silently")
+	result = EvaluateCharacter(input, records, profile)
+	if !result.Ready || integer(object(object(view(result.Sheet)["abilities"])["CON"])["score"], 0) != 19 {
+		t.Fatal("a partly described item must stay playable and apply what it declares", result.Issues)
+	}
+	if !slices.ContainsFunc(result.Issues, func(issue character.Issue) bool {
+		return issue.ID == "item-mechanics:one" && issue.Severity == character.SeverityInfo
+	}) {
+		t.Fatal("a partly described item was accepted silently", result.Issues)
 	}
 }
 

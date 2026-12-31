@@ -351,7 +351,7 @@
       "This granted spell is unavailable in the selected rules data.": "This granted spell is unavailable in the selected rules data.",
       "This item declares an unsupported effect; its source needs correction.": "This item declares an unsupported effect; its source needs correction.",
       "This item does not declare an attunement requirement.": "This item does not declare an attunement requirement.",
-      "This item's character mechanics are not structured. A versioned source definition or explicit typed DM adjustment is required before use.": "This item's character mechanics are not structured. A versioned source definition or explicit typed DM adjustment is required before use.",
+      "The sheet does not calculate everything this item does. Read its text for the rest.": "The sheet does not calculate everything this item does. Read its text for the rest.",
       "This prerequisite needs recorded DM adjudication: unsupported rule predicate": "This prerequisite needs recorded DM adjudication: unsupported rule predicate",
       "This prerequisite needs recorded DM adjudication: {0}": "This prerequisite needs recorded DM adjudication: {0}",
       "This roll has already been recorded.": "This roll has already been recorded.",

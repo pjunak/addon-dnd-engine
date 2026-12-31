@@ -67,7 +67,8 @@ func TestEquipmentControlsRespectAvailabilityAndAttunement(t *testing.T) {
 	records := source.(memoryRecords)
 	extra := newMemoryRecords([]Object{
 		{"kind": "magic-item", "id": "amulet", "name": "Amulet", "attunement": true, "characterMechanics": "complete", "characterEffects": []any{}},
-		{"kind": "magic-item", "id": "unknown", "name": "Unstructured item"},
+		{"kind": "magic-item", "id": "unknown", "name": "Item with a wrong effect", "characterEffects": []any{Object{"target": "luck", "mode": "add", "value": 1}}},
+		{"kind": "magic-item", "id": "plain", "name": "Item described in text"},
 		{"kind": "weapon", "id": "dagger", "name": "Dagger"},
 	})
 	for kind, rows := range extra.byKind {
@@ -80,11 +81,12 @@ func TestEquipmentControlsRespectAvailabilityAndAttunement(t *testing.T) {
 		{ID: "empty", Reference: &character.Reference{Kind: "weapon", ID: "dagger"}, Name: "Dagger", Quantity: 0, Location: "carried"},
 		{ID: "weapon", Reference: &character.Reference{Kind: "weapon", ID: "dagger"}, Name: "Dagger", Quantity: 1, Location: "carried"},
 		{ID: "unknown", Reference: &character.Reference{Kind: "magic-item", ID: "unknown"}, Name: "Unknown", Quantity: 1, Location: "carried"},
+		{ID: "plain", Reference: &character.Reference{Kind: "magic-item", ID: "plain"}, Name: "Plain", Quantity: 1, Location: "carried"},
 	}
 	profile.Constants.Character.UniqueAttunement = true
 	result := EvaluateCharacter(input, records, profile)
 	guidance := object(view(result.Guidance)["equipment"])
-	if truth(object(guidance["second"])["canAttune"]) || truth(object(guidance["empty"])["canEquip"]) || truth(object(guidance["unknown"])["canEquip"]) || truth(object(guidance["weapon"])["canAttune"]) || !truth(object(guidance["weapon"])["canEquip"]) {
+	if truth(object(guidance["second"])["canAttune"]) || truth(object(guidance["empty"])["canEquip"]) || truth(object(guidance["unknown"])["canEquip"]) || truth(object(guidance["weapon"])["canAttune"]) || !truth(object(guidance["weapon"])["canEquip"]) || !truth(object(guidance["plain"])["canEquip"]) {
 		t.Fatal("offered invalid equipment action", guidance)
 	}
 	input.Play.Inventory[0].Attuned = false

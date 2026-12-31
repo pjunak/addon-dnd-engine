@@ -266,9 +266,16 @@ func TestMagicGearDeclarationsAreReadAllOrNothing(t *testing.T) {
 			t.Fatal("a malformed baseItem was read", declared, row, result.Issues)
 		}
 	}
+	// A bonus applies to an item whose other powers are only in its text.
+	records.byKind["magic-item"]["flame"] = mustJSON(Object{"kind": "magic-item", "id": "flame", "name": "Flame", "baseItem": Object{"kind": "weapon", "ids": []any{"blade"}, "bonus": 1}})
+	input.Play.Inventory = []character.Item{gearItem("flame", "flame", "equipped")}
+	result := EvaluateCharacter(input, records, profile)
+	if row, _ := weaponOf(result, "flame"); !result.Ready || row == nil || len(objects(row["modifiers"])) != 1 || severityOf(result, "item-mechanics:flame") != character.SeverityInfo {
+		t.Fatal("a partly described weapon lost its bonus or its note", row, result.Issues)
+	}
 	// A narrative item is still its base weapon, but may not declare a bonus.
 	input.Play.Inventory = []character.Item{gearItem("story", "story-blade", "equipped")}
-	result := EvaluateCharacter(input, records, profile)
+	result = EvaluateCharacter(input, records, profile)
 	if row, _ := weaponOf(result, "story"); !result.Ready || row == nil || text(row["ref"]) != "blade" || len(objects(row["modifiers"])) != 0 {
 		t.Fatal("a narrative item is not its base", row, result.Issues)
 	}

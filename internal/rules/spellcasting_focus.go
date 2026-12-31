@@ -79,7 +79,7 @@ func focusTargetList(value any) ([]character.EffectTarget, bool) {
 
 // focusEffects are the spell attack and save DC effects an inventory instance
 // of a spellcasting focus adds once its bonus is known. Callers decide whether
-// the item is complete and in effect.
+// the item is in effect.
 func focusEffects(item character.Item, records Records) []character.Effect {
 	form := characterItemForm(item, records)
 	if form == nil || form.focus == nil {

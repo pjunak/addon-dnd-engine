@@ -9,7 +9,7 @@ import (
 
 // A magic item's baseItem says it is a weapon or armor of a base type. Its
 // inventory instance then counts as that base record for attacks, Armor Class,
-// slots, hands, weight and placements, and a complete item adds its bonus.
+// slots, hands, weight and placements, and it adds its bonus.
 
 // baseItemDecl is a record's baseItem: the kind of its base records, which
 // records those are (fixed ids, or filters over that kind) and its bonuses.
@@ -227,12 +227,12 @@ func characterItemForm(item character.Item, records Records) *itemForm {
 	return form
 }
 
-// appliedBonus is the bonus the instance adds: a complete item's known bonus,
+// appliedBonus is the bonus the instance adds: a mechanical item's known bonus,
 // while it is attuned if its record requires attunement. Callers add it only
 // where they use the base, so an unequipped or suspended item adds nothing.
 // Copies do not suppress each other: each bonus belongs to its own weapon.
 func (form *itemForm) appliedBonus(item character.Item) int {
-	if form.base == nil || text(form.record["characterMechanics"]) != "complete" || truth(form.record["attunement"]) && !item.Attuned {
+	if form.base == nil || text(form.record["characterMechanics"]) == "narrative" || truth(form.record["attunement"]) && !item.Attuned {
 		return 0
 	}
 	return form.bonus

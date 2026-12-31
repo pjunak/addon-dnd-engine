@@ -261,6 +261,8 @@
       "Copying this spell requires {0} GP.": "Copying this spell requires {0} GP.",
       "Currency must use supported coins and non-negative amounts.": "Currency must use supported coins and non-negative amounts.",
       "Current HP cannot exceed the effective maximum ({0}).": "Current HP cannot exceed the effective maximum ({0}).",
+      "Choose base abilities, species, background and the first class level before setting hit points.": "Choose base abilities, species, background and the first class level before setting hit points.",
+      "Repair the character's build before applying play changes.": "Repair the character's build before applying play changes.",
       "Current HP must be between 0 and {0}; review the required correction.": "Current HP must be between 0 and {0}; review the required correction.",
       "DEX must have a positive score and cap.": "DEX must have a positive score and cap.",
       "DM effect minimum exceeds maximum.": "DM effect minimum exceeds maximum.",

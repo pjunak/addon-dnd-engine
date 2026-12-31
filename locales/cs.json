@@ -265,6 +265,8 @@
       "Copying this spell requires {0} GP.": "Opsání tohoto kouzla stojí {0} zl.",
       "Currency must use supported coins and non-negative amounts.": "Použijte podporované mince a nezáporné částky.",
       "Current HP cannot exceed the effective maximum ({0}).": "Současné životy nesmí překročit výsledné maximum ({0}).",
+      "Choose base abilities, species, background and the first class level before setting hit points.": "Před nastavením životů vyberte základní vlastnosti, druh, zázemí a první úroveň povolání.",
+      "Repair the character's build before applying play changes.": "Před změnami ve hře opravte tvorbu postavy.",
       "Current HP must be between 0 and {0}; review the required correction.": "Současné životy musí být v rozmezí 0 až {0}. Zkontrolujte nutnou opravu.",
       "DEX must have a positive score and cap.": "Obratnost musí mít kladnou hodnotu i limit.",
       "DM effect minimum exceeds maximum.": "Minimum účinku PJ překračuje maximum.",

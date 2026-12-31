@@ -19,7 +19,7 @@ import (
 
 const (
 	Contract        = "dnd5e.rules-engine"
-	ContractVersion = "6.1.0"
+	ContractVersion = "6.2.0"
 	methodPrefix    = "service/" + Contract + "/"
 )
 

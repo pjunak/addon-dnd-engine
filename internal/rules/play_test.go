@@ -3,6 +3,7 @@ package rules
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/pjunak/addon-dnd-engine/character"
@@ -216,4 +217,55 @@ func applyPlayFixture(decisions, change Object, records Records, profile Ruleset
 		delete(next, "feats")
 	}
 	return next, nil
+}
+
+// Hit points and prepared spells are also set while a character is being
+// built, so they need a legal character, not a finished one.
+func TestHitPointsAndPreparedSpellsNeedNoFinishedCharacter(t *testing.T) {
+	input, records, profile := spellGrantFixture(t)
+	input.Build.Spells.GrantChoices = nil
+	input.Play.PreparedSpells = nil
+	if result := EvaluateCharacter(input, records, profile); result.Ready || !result.Guidance.CanSave {
+		t.Fatalf("the fixture must be unfinished and legal: %+v", result.Issues)
+	}
+	play := func(change Object) error {
+		t.Helper()
+		result, err := applyPlay(input, change, records, profile)
+		if err == nil {
+			input = result.Inputs
+		}
+		return err
+	}
+	prepare := func(ref string, selected bool) Object {
+		return Object{"operation": "select-spell", "classId": "singer", "ref": ref, "selection": "preparedSpells", "selected": selected}
+	}
+	for _, change := range []Object{{"operation": "set-hp", "amount": 12}, {"operation": "set-temporary-hp", "amount": 3}, prepare("ward", true)} {
+		if err := play(change); err != nil {
+			t.Fatalf("%v: %v", change, err)
+		}
+	}
+	if input.Play.HP != 12 || input.Play.TemporaryHP != 3 || !slices.Equal(input.Play.PreparedSpells["singer"], []string{"ward"}) {
+		t.Fatalf("play = %+v", input.Play)
+	}
+	for _, change := range []Object{{"operation": "set-hp", "amount": 99}, prepare("leap", true), prepare("blessing", true), {"operation": "damage", "amount": 1}} {
+		if err := play(change); err == nil {
+			t.Fatalf("%v was accepted", change)
+		}
+	}
+	if err := play(prepare("ward", false)); err != nil || len(input.Play.PreparedSpells["singer"]) != 0 {
+		t.Fatalf("unprepare: %v %v", err, input.Play.PreparedSpells)
+	}
+	// Without a class there is no maximum to set hit points against.
+	input = character.Blank()
+	if err := play(Object{"operation": "set-hp", "amount": 1}); err == nil {
+		t.Fatal("set hit points without a class")
+	}
+	if err := play(Object{"operation": "set-temporary-hp", "amount": 1}); err != nil {
+		t.Fatal(err)
+	}
+	// An illegal build is repaired first.
+	input.Build.Method, input.Build.BaseScores = "point-buy", map[string]int{"STR": 99}
+	if err := play(Object{"operation": "set-temporary-hp", "amount": 2}); err == nil {
+		t.Fatal("changed play on an illegal build")
+	}
 }

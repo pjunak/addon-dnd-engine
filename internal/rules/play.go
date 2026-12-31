@@ -34,7 +34,10 @@ func ApplyCharacterPlay(input character.Inputs, command character.PlayCommand, r
 			return spendHitDie(next, current.Sheet.Calculation, command, profile)
 		})
 	case character.PlaySetHP:
-		return playInputs(input, records, profile, func(next *character.Inputs, current character.Result) error {
+		return editPlay(input, records, profile, func(next *character.Inputs, current character.Result) error {
+			if current.Sheet.Calculation == nil {
+				return refuse("Choose base abilities, species, background and the first class level before setting hit points.")
+			}
 			maximum := current.Sheet.Derived.MaxHP
 			if command.Amount > maximum {
 				return refuse("Current HP cannot exceed the effective maximum ({0}).", maximum)
@@ -50,7 +53,7 @@ func ApplyCharacterPlay(input character.Inputs, command character.PlayCommand, r
 			return withAmount(command, func(amount int) { takeDamage(next, amount, profile) })
 		})
 	case character.PlaySetTemporaryHP:
-		return playInputs(input, records, profile, func(next *character.Inputs, _ character.Result) error {
+		return editPlay(input, records, profile, func(next *character.Inputs, _ character.Result) error {
 			return withAmount(command, func(amount int) { next.Play.TemporaryHP = amount })
 		})
 	case character.PlayRest:
@@ -70,6 +73,11 @@ func ApplyCharacterPlay(input character.Inputs, command character.PlayCommand, r
 			return toggleFeature(decisions, sheet, command)
 		})
 	case character.PlaySelectSpell:
+		if command.Selection == character.ListPrepared {
+			return editPlay(input, records, profile, func(next *character.Inputs, current character.Result) error {
+				return prepareSpell(next, current.Sheet.Calculation, command, records)
+			})
+		}
 		return playDecisions(input, records, profile, nil, func(decisions Object, sheet *character.Calculation) error {
 			return selectPlaySpell(decisions, sheet, command.ClassID, command.Ref, command.Selection, command.Selected, records)
 		})
@@ -117,6 +125,34 @@ func readyForPlay(input character.Inputs, records Records, profile Ruleset) (cha
 		return current, input, refuse("Resolve the character's blocking choices before applying play changes.")
 	}
 	return current, cloneCharacter(current.Inputs), nil
+}
+
+// editPlay sets a value the player chooses and the rules only bound. Unlike
+// other play commands it needs no finished character, only a legal one: hit
+// points and prepared spells are also set while a character is being built.
+func editPlay(input character.Inputs, records Records, profile Ruleset, change func(*character.Inputs, character.Result) error) (character.Result, error) {
+	current := EvaluateCharacter(input, records, profile)
+	if !current.Guidance.CanSave {
+		return current, refuse("Repair the character's build before applying play changes.")
+	}
+	next := cloneCharacter(current.Inputs)
+	if err := change(&next, current); err != nil {
+		return current, err
+	}
+	return EvaluateCharacter(next, records, profile), nil
+}
+
+// prepareSpell adds or removes one prepared spell and touches nothing else.
+func prepareSpell(input *character.Inputs, sheet *character.Calculation, command character.PlayCommand, records Records) error {
+	if sheet == nil {
+		sheet = &character.Calculation{}
+	}
+	lists := Object{"spellbook": toObject(input.Build.Spells.Spellbook), "preparedSpells": toObject(input.Play.PreparedSpells)}
+	if err := selectPlaySpell(lists, sheet, command.ClassID, command.Ref, command.Selection, command.Selected, records); err != nil {
+		return err
+	}
+	decodeInto(lists["preparedSpells"], &input.Play.PreparedSpells)
+	return nil
 }
 
 // playInputs changes the saved inputs directly, then evaluates them.

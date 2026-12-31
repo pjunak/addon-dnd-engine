@@ -1,6 +1,6 @@
 # D&D service contracts
 
-The engine provides `dnd5e.rules-engine` 6.1.0 and consumes nonexclusive
+The engine provides `dnd5e.rules-engine` 6.2.0 and consumes nonexclusive
 `dnd5e.rules-data` 3.0.0. Provider selection, compatible books and generation
 lifetime belong to the host. Runtime policy addresses contracts and record IDs.
 
@@ -675,6 +675,12 @@ casting, rituals, copying, level-up spell replacement, keeping or ending
 concentration and the hand operations above. Each command validates
 its own fields and uses the same evaluation before and after applying it.
 An invalid character must be repaired in Build before dependent play actions.
+
+Most commands need a finished character (`ready`). `set-hp`, `set-temporary-hp`
+and `select-spell` for `preparedSpells` also work on a legal unfinished one
+(service 6.2.0), as the hand operations do, because they are set while a
+character is being built. Hit points still need the choices a maximum is
+calculated from.
 
 Damage/healing clamp to known bounds; direct invalid HP is rejected. Every
 calculated evaluation lowers `inputs.play.hp` to the effective maximum when the

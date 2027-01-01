@@ -1102,6 +1102,7 @@
                         "additionalProperties": false,
                         "properties": {
                           "roll": {
+                            "pattern": "^[1-9]\\d?d(?:3|4|6|8|10|12|20)(?:\\+[1-9]\\d?)?$",
                             "type": "string"
                           }
                         },
@@ -1350,6 +1351,7 @@
                         "additionalProperties": false,
                         "properties": {
                           "roll": {
+                            "pattern": "^[1-9]\\d?d(?:3|4|6|8|10|12|20)(?:\\+[1-9]\\d?)?$",
                             "type": "string"
                           }
                         },

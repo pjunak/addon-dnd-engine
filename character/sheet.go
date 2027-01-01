@@ -762,7 +762,10 @@ type RechargeAmount struct {
 	Roll      string
 }
 
-var rechargeRoll = regexp.MustCompile(`^[1-9]\d?d(?:4|6|8|10|12|20)(?:\+[1-9]\d?)?$`)
+// RechargeRollPattern is dice with an optional bonus, such as "1d6+1".
+const RechargeRollPattern = `^[1-9]\d?d(?:3|4|6|8|10|12|20)(?:\+[1-9]\d?)?$`
+
+var rechargeRoll = regexp.MustCompile(RechargeRollPattern)
 
 // ValidRechargeRoll reports whether a roll is dice with an optional bonus.
 func ValidRechargeRoll(roll string) bool { return rechargeRoll.MatchString(roll) }
@@ -816,7 +819,7 @@ func (RechargeAmount) JSONSchema() map[string]any {
 		map[string]any{"enum": []string{"full", "halfLevel"}},
 		map[string]any{"type": "integer"},
 		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"abilityMod"}, "properties": map[string]any{"abilityMod": map[string]any{"type": "string"}}},
-		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"roll"}, "properties": map[string]any{"roll": map[string]any{"type": "string", "pattern": rechargeRoll.String()}}},
+		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"roll"}, "properties": map[string]any{"roll": map[string]any{"type": "string", "pattern": RechargeRollPattern}}},
 	}}
 }
 func (RechargeAmount) TypeScriptType() string {

@@ -144,7 +144,7 @@ func (RechargeDecl) JSONSchema() map[string]any {
 	amount := map[string]any{"oneOf": []any{
 		map[string]any{"type": "string"}, map[string]any{"type": "number"},
 		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"abilityMod"}, "properties": map[string]any{"abilityMod": map[string]any{"type": "string"}}},
-		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"roll"}, "properties": map[string]any{"roll": map[string]any{"type": "string"}}},
+		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"roll"}, "properties": map[string]any{"roll": map[string]any{"type": "string", "pattern": character.RechargeRollPattern}}},
 	}}
 	step := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"on"}, "properties": map[string]any{
 		"on": map[string]any{"type": "string"}, "amount": amount, "minLevel": map[string]any{"type": "integer"},

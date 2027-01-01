@@ -1,6 +1,9 @@
 package character
 
-import "reflect"
+import (
+	"reflect"
+	"sync"
+)
 
 // FillEmpty replaces nil slices and maps that the schema requires with empty
 // ones, so a value never encodes them as null. Optional (omitempty) fields
@@ -18,7 +21,7 @@ func fill(value reflect.Value) {
 	case reflect.Struct:
 		fillStruct(value)
 	case reflect.Slice:
-		if value.Type().Elem().Kind() == reflect.Uint8 {
+		if !holdsLists(value.Type().Elem()) {
 			return
 		}
 		for index := range value.Len() {
@@ -27,6 +30,9 @@ func fill(value reflect.Value) {
 			fill(element)
 		}
 	case reflect.Map:
+		if !holdsLists(value.Type().Elem()) {
+			return
+		}
 		for entries := value.MapRange(); entries.Next(); {
 			element := reflect.New(entries.Value().Type()).Elem()
 			element.Set(entries.Value())
@@ -37,22 +43,50 @@ func fill(value reflect.Value) {
 	}
 }
 
-func fillStruct(value reflect.Value) {
+// holdsLists says whether values of a type can hold a slice or map.
+func holdsLists(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Struct, reflect.Slice, reflect.Map:
+		return true
+	default:
+		return false
+	}
+}
+
+// fillField is a struct field that can hold lists. A required one is never nil.
+type fillField struct {
+	index    int
+	required bool
+}
+
+var fillFields sync.Map // of []fillField by reflect.Type
+
+func fieldsToFill(t reflect.Type) []fillField {
+	if known, ok := fillFields.Load(t); ok {
+		return known.([]fillField)
+	}
 	optional := map[string]bool{}
-	for _, current := range structFields(value.Type()) {
+	for _, current := range structFields(t) {
 		optional[current.Name] = current.Optional
 	}
-	for index := range value.NumField() {
-		described := value.Type().Field(index)
-		current := value.Field(index)
-		if !described.IsExported() || !current.CanSet() {
-			continue
+	result := []fillField{}
+	for index := range t.NumField() {
+		described := t.Field(index)
+		if described.IsExported() && holdsLists(described.Type) {
+			result = append(result, fillField{index, !described.Anonymous && !optional[jsonName(described)]})
 		}
-		if described.Anonymous {
-			fill(current)
-			continue
-		}
-		if !optional[jsonName(described)] {
+	}
+	fillFields.Store(t, result)
+	return result
+}
+
+func fillStruct(value reflect.Value) {
+	if !value.CanSet() {
+		return
+	}
+	for _, described := range fieldsToFill(value.Type()) {
+		current := value.Field(described.index)
+		if described.required {
 			fillRequired(current)
 		}
 		fill(current)

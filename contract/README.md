@@ -729,7 +729,7 @@ consume that level's allowance and remain in the ledger across rests.
 
 DM and versioned item effects share the typed target/mode vocabulary. Supported
 targets are ability score/cap, AC, saving throw, initiative, movement, maximum
-HP, attunement capacity, sense range, resource capacity, proficiency, and spell
+HP, attunement capacity, the proficiency bonus, sense range, resource capacity, proficiency, and spell
 attack bonus and spell save DC (`spellAttack`, `spellSaveDC`). A spell target's
 `key` is a class ID for that class's spells only, or absent for every
 spellcasting class; its explanation terms land on each matching

@@ -75,7 +75,7 @@ func Hydrate(decisions Object, records Records, ruleset Ruleset) HydrationResult
 		totalLevel += current.Level
 	}
 	totalLevel = max(1, totalLevel)
-	pb := ruleset.ProficiencyBonus(totalLevel)
+	pb := integer(decisions["proficiencyBonus"], ruleset.ProficiencyBonus(totalLevel))
 	for _, current := range classes {
 		sheet.Classes = append(sheet.Classes, character.SheetClass{
 			ClassID: current.ID, Name: current.Name, Level: current.Level,

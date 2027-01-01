@@ -232,6 +232,7 @@
             "initiative",
             "maxHp",
             "proficiency",
+            "proficiencyBonus",
             "resourceMax",
             "savingThrow",
             "sense",

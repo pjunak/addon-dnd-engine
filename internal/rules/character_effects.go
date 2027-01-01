@@ -30,16 +30,17 @@ func fixedPath(path string) func(string) string { return func(string) string { r
 
 // effectTargets is the only dispatcher of effect targets.
 var effectTargets = map[character.EffectTarget]effectTargetSpec{
-	character.TargetAbilityScore:    {keyAbility, func(key string) string { return "abilities." + key + ".score" }},
-	character.TargetAbilityCap:      {keyAbility, func(key string) string { return "abilities." + key + ".score" }},
-	character.TargetSavingThrow:     {keyAbility, func(key string) string { return "saves." + key + ".total" }},
-	character.TargetArmorClass:      {keyNone, fixedPath("derived.armorClass")},
-	character.TargetInitiative:      {keyNone, fixedPath("derived.initiative")},
-	character.TargetSpeed:           {keyNone, fixedPath("derived.speed")},
-	character.TargetMaxHP:           {keyNone, fixedPath("derived.maxHp")},
-	character.TargetAttunementLimit: {keyNone, fixedPath("attunement.limit")},
-	character.TargetSense:           {keyAny, func(key string) string { return "senses." + key }},
-	character.TargetResourceMax:     {keyAny, func(key string) string { return "resources." + key + ".max" }},
+	character.TargetAbilityScore:     {keyAbility, func(key string) string { return "abilities." + key + ".score" }},
+	character.TargetAbilityCap:       {keyAbility, func(key string) string { return "abilities." + key + ".score" }},
+	character.TargetSavingThrow:      {keyAbility, func(key string) string { return "saves." + key + ".total" }},
+	character.TargetArmorClass:       {keyNone, fixedPath("derived.armorClass")},
+	character.TargetInitiative:       {keyNone, fixedPath("derived.initiative")},
+	character.TargetSpeed:            {keyNone, fixedPath("derived.speed")},
+	character.TargetMaxHP:            {keyNone, fixedPath("derived.maxHp")},
+	character.TargetAttunementLimit:  {keyNone, fixedPath("attunement.limit")},
+	character.TargetProficiencyBonus: {keyNone, fixedPath("derived.proficiencyBonus")},
+	character.TargetSense:            {keyAny, func(key string) string { return "senses." + key }},
+	character.TargetResourceMax:      {keyAny, func(key string) string { return "resources." + key + ".max" }},
 	character.TargetProficiency: {keyAny, func(key string) string {
 		if contains(Abilities[:], key) {
 			return "saves." + key + ".total"
@@ -235,6 +236,7 @@ func applyCharacterAbilityEffects(input character.Inputs, decisions Object, resu
 	}
 	decisions["baseStats"] = scores
 	decisions["scoreCaps"] = caps
+	decisions["proficiencyBonus"] = effectNumber(profile.ProficiencyBonus(max(1, len(input.Build.Levels))), character.TargetProficiencyBonus, "", sources, result)
 	for _, grant := range sources {
 		if !grant.Active {
 			continue

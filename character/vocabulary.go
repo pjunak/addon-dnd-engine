@@ -59,6 +59,9 @@ const (
 	TargetSense           EffectTarget = "sense"
 	TargetResourceMax     EffectTarget = "resourceMax"
 	TargetProficiency     EffectTarget = "proficiency"
+	// TargetProficiencyBonus changes the proficiency bonus itself, and with it
+	// everything calculated from it.
+	TargetProficiencyBonus EffectTarget = "proficiencyBonus"
 	// TargetSpellAttack and TargetSpellSaveDC change one class's spell attack
 	// bonus and spell save DC (key: its class ID) or every class's (no key).
 	TargetSpellAttack EffectTarget = "spellAttack"
@@ -67,7 +70,7 @@ const (
 
 var effectTargets = map[EffectTarget]bool{
 	TargetAbilityScore: true, TargetAbilityCap: true, TargetSavingThrow: true, TargetArmorClass: true,
-	TargetInitiative: true, TargetSpeed: true, TargetMaxHP: true, TargetAttunementLimit: true,
+	TargetInitiative: true, TargetSpeed: true, TargetMaxHP: true, TargetAttunementLimit: true, TargetProficiencyBonus: true,
 	TargetSense: true, TargetResourceMax: true, TargetProficiency: true,
 	TargetSpellAttack: true, TargetSpellSaveDC: true,
 }

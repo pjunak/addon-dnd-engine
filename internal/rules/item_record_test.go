@@ -138,3 +138,15 @@ func TestChargesCastSpellsAndReturnAtDawn(t *testing.T) {
 		t.Fatal("a rest is not dawn", remaining)
 	}
 }
+
+func TestAnItemRaisesTheProficiencyBonus(t *testing.T) {
+	prism := Object{"kind": "magic-item", "id": "prism", "name": "Prism", "characterMechanics": "complete",
+		"characterEffects": []any{Object{"target": "proficiencyBonus", "mode": "add", "value": 1}}}
+	input, records, profile := itemPartsFixture(t, []Object{prism}, itemCard("prism", "Prism", "prism"))
+	plain := input
+	plain.Play.Inventory = nil
+	before, after := EvaluateCharacter(plain, records, profile).Sheet, EvaluateCharacter(input, records, profile).Sheet
+	if after.Derived.ProficiencyBonus != before.Derived.ProficiencyBonus+1 || after.Spellcasting.PerClass[0].SaveDC != before.Spellcasting.PerClass[0].SaveDC+1 {
+		t.Fatal("the bonus and what uses it rise by one", after.Derived.ProficiencyBonus, after.Spellcasting.PerClass)
+	}
+}

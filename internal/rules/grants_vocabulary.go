@@ -174,6 +174,10 @@ type SpellGrantDecl struct {
 	Resource           *ResourceRef      `json:"resource,omitempty"`
 	LevelReplacements  int               `json:"levelReplacements,omitempty"`
 	CastAtLevelByLevel []CastAtLevelStep `json:"castAtLevelByLevel,omitempty"`
+	// CastAtLevel and SaveDC are a magic item's own: the level it casts the
+	// spell at and its save DC.
+	CastAtLevel int `json:"castAtLevel,omitempty"`
+	SaveDC      int `json:"saveDC,omitempty"`
 }
 
 type SpellFromDecl struct {

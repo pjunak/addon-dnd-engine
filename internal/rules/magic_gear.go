@@ -333,6 +333,12 @@ func characterItemSlot(item character.Item, records Records) string {
 
 // baseItemGuidance lists what an instance may be for its equipment controls.
 func baseItemGuidance(item character.Item, records Records, entry *character.EquipmentGuidance) {
+	if item.Reference != nil {
+		variants, _ := itemVariants(recordByID(records, item.Reference.Kind, item.Reference.ID))
+		for _, variant := range variants {
+			entry.Variants = append(entry.Variants, character.Option{ID: variant.id, Label: variant.name})
+		}
+	}
 	form := characterItemForm(item, records)
 	if form == nil {
 		return

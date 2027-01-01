@@ -3,6 +3,8 @@ package rules
 import (
 	"encoding/json"
 	"errors"
+
+	"github.com/pjunak/addon-dnd-engine/character"
 )
 
 // The grants vocabulary has a few fields that take one of two JSON forms.
@@ -102,7 +104,7 @@ func (ResourceRef) JSONSchema() map[string]any {
 func (ResourceRef) TypeScriptType() string { return "string | { key: string; cost?: number }" }
 
 // RechargeDecl is a rest name, or a list of {on, amount?, minLevel?} where
-// amount is "full", "halfLevel", a number of uses or {abilityMod}.
+// amount is "full", "halfLevel", a number of uses, {abilityMod} or {roll}.
 type RechargeDecl struct{}
 
 func (*RechargeDecl) UnmarshalJSON(body []byte) error {
@@ -125,8 +127,10 @@ func (*RechargeDecl) UnmarshalJSON(body []byte) error {
 			switch value := amount.(type) {
 			case string, float64:
 			case map[string]any:
-				if ability, _ := value["abilityMod"].(string); ability == "" || len(value) != 1 {
-					return errors.New("a recharge amount object needs only abilityMod")
+				ability, _ := value["abilityMod"].(string)
+				roll, _ := value["roll"].(string)
+				if len(value) != 1 || ability == "" && !character.ValidRechargeRoll(roll) {
+					return errors.New("a recharge amount object needs only abilityMod or roll")
 				}
 			default:
 				return errors.New("a recharge amount is a name, a number or {abilityMod}")
@@ -140,6 +144,7 @@ func (RechargeDecl) JSONSchema() map[string]any {
 	amount := map[string]any{"oneOf": []any{
 		map[string]any{"type": "string"}, map[string]any{"type": "number"},
 		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"abilityMod"}, "properties": map[string]any{"abilityMod": map[string]any{"type": "string"}}},
+		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"roll"}, "properties": map[string]any{"roll": map[string]any{"type": "string"}}},
 	}}
 	step := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"on"}, "properties": map[string]any{
 		"on": map[string]any{"type": "string"}, "amount": amount, "minLevel": map[string]any{"type": "integer"},
@@ -147,5 +152,5 @@ func (RechargeDecl) JSONSchema() map[string]any {
 	return map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": step}}}
 }
 func (RechargeDecl) TypeScriptType() string {
-	return `string | Array<{ on: string; amount?: string | number | { abilityMod: string }; minLevel?: number }>`
+	return `string | Array<{ on: string; amount?: string | number | { abilityMod: string } | { roll: string }; minLevel?: number }>`
 }

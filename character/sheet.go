@@ -3,6 +3,7 @@ package character
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 )
 
@@ -434,6 +435,8 @@ type SpellGrant struct {
 	RitualOnly       bool     `json:"ritualOnly,omitempty"`
 	CastResource     string   `json:"castResource,omitempty"`
 	CastResourceCost int      `json:"castResourceCost,omitempty"`
+	// SaveDC is an item's own save DC, used instead of the caster's.
+	SaveDC int `json:"saveDC,omitempty"`
 }
 
 // SpellChoice is a granted spell choice and what has been picked.
@@ -749,13 +752,20 @@ func (MovementValue) JSONSchema() map[string]any {
 func (MovementValue) TypeScriptType() string { return `number | "speed"` }
 
 // RechargeAmount is how much a rest restores: everything, half the total
-// level, a fixed number, or an ability modifier (at least one).
+// level, a fixed number, an ability modifier (at least one), or a roll such as
+// "1d6+1" that the players make.
 type RechargeAmount struct {
 	Full      bool
 	HalfLevel bool
 	Uses      int
 	Ability   string
+	Roll      string
 }
+
+var rechargeRoll = regexp.MustCompile(`^[1-9]\d?d(?:4|6|8|10|12|20)(?:\+[1-9]\d?)?$`)
+
+// ValidRechargeRoll reports whether a roll is dice with an optional bonus.
+func ValidRechargeRoll(roll string) bool { return rechargeRoll.MatchString(roll) }
 
 func (amount RechargeAmount) MarshalJSON() ([]byte, error) {
 	switch {
@@ -765,6 +775,8 @@ func (amount RechargeAmount) MarshalJSON() ([]byte, error) {
 		return []byte(`"halfLevel"`), nil
 	case amount.Ability != "":
 		return json.Marshal(map[string]string{"abilityMod": amount.Ability})
+	case amount.Roll != "":
+		return json.Marshal(map[string]string{"roll": amount.Roll})
 	}
 	return []byte(strconv.Itoa(amount.Uses)), nil
 }
@@ -788,11 +800,11 @@ func (amount *RechargeAmount) UnmarshalJSON(body []byte) error {
 	case float64:
 		amount.Uses = int(current)
 	case map[string]any:
-		ability, _ := current["abilityMod"].(string)
-		if ability == "" || len(current) != 1 {
-			return fmt.Errorf("recharge amount object needs only abilityMod")
+		amount.Ability, _ = current["abilityMod"].(string)
+		amount.Roll, _ = current["roll"].(string)
+		if len(current) != 1 || amount.Ability == "" && !ValidRechargeRoll(amount.Roll) {
+			return fmt.Errorf("recharge amount object needs only abilityMod or roll")
 		}
-		amount.Ability = ability
 	default:
 		return fmt.Errorf("invalid recharge amount")
 	}
@@ -804,10 +816,11 @@ func (RechargeAmount) JSONSchema() map[string]any {
 		map[string]any{"enum": []string{"full", "halfLevel"}},
 		map[string]any{"type": "integer"},
 		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"abilityMod"}, "properties": map[string]any{"abilityMod": map[string]any{"type": "string"}}},
+		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"roll"}, "properties": map[string]any{"roll": map[string]any{"type": "string", "pattern": rechargeRoll.String()}}},
 	}}
 }
 func (RechargeAmount) TypeScriptType() string {
-	return `"full" | "halfLevel" | number | { abilityMod: string }`
+	return `"full" | "halfLevel" | number | { abilityMod: string } | { roll: string }`
 }
 
 // PreparationCount is "all" or a number of spells.

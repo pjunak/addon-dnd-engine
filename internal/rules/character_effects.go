@@ -52,6 +52,9 @@ var effectTargets = map[character.EffectTarget]effectTargetSpec{
 
 func validCharacterEffect(effect character.Effect) bool {
 	spec, known := effectTargets[effect.Target]
+	if effect.Limit != 0 && (effect.Target != character.TargetAbilityScore || effect.Mode != character.ModeAdd || effect.Value < 1 || effect.Limit < 1 || effect.Limit > 100) {
+		return false
+	}
 	if !known || !effect.Mode.Valid() || effect.Value < -100000 || effect.Value > 100000 {
 		return false
 	}
@@ -139,6 +142,7 @@ func effectNumber(base int, target character.EffectTarget, key string, sources [
 func effectNumberMatching(base int, target character.EffectTarget, key string, matches func(string) bool, sources []characterEffectSource, result *character.Result) int {
 	value, addition, minimum, maximum := base, 0, -1_000_000, 1_000_000
 	setBy := ""
+	limited := []character.Effect{}
 	for _, grant := range sources {
 		if !grant.Active {
 			continue
@@ -149,7 +153,11 @@ func effectNumberMatching(base int, target character.EffectTarget, key string, m
 			}
 			switch effect.Mode {
 			case character.ModeAdd:
-				addition += effect.Value
+				if effect.Limit > 0 {
+					limited = append(limited, effect)
+				} else {
+					addition += effect.Value
+				}
 			case character.ModeSet:
 				if setBy != "" {
 					addCharacterIssue(result, "effect-conflict:"+string(target)+":"+key, string(target), engineText("Conflicting DM replacement values: {0} and {1}", setBy, grant.Name), character.SeverityBlocker, nil)
@@ -168,7 +176,11 @@ func effectNumberMatching(base int, target character.EffectTarget, key string, m
 	if minimum > maximum {
 		addCharacterIssue(result, "effect-bounds:"+string(target)+":"+key, string(target), engineText("DM effect minimum exceeds maximum."), character.SeverityBlocker, nil)
 	}
-	return min(maximum, max(minimum, value+addition))
+	value += addition
+	for _, effect := range limited {
+		value = max(value, min(effect.Limit, value+effect.Value))
+	}
+	return min(maximum, max(minimum, value))
 }
 
 func abilityScoreFloor(sources []characterEffectSource, ability string) int {

@@ -30,12 +30,12 @@ func characterItemHasGrant(item character.Item, input character.Inputs) bool {
 	return false
 }
 
-func characterEquipmentMechanics(item character.Item, record Object, proposed character.Inputs, records Records) bool {
+func characterEquipmentMechanics(item character.Item, proposed character.Inputs, records Records) bool {
 	if item.Reference == nil {
 		return characterItemHasGrant(item, proposed)
 	}
 	check := character.Result{Issues: []character.Issue{}}
-	validateCharacterItemMechanics(item, record, proposed, records, &check)
+	validateCharacterItemMechanics(item, proposed, records, &check)
 	return !characterHasBlocker(check)
 }
 
@@ -104,7 +104,7 @@ func equipmentOption(input character.Inputs, index int, item character.Item, rec
 	equipped := item
 	equipped.Location = "equipped"
 	proposed.Play.Inventory[index] = equipped
-	entry.CanEquip = characterEquipmentMechanics(equipped, record, proposed, records)
+	entry.CanEquip = characterEquipmentMechanics(equipped, proposed, records)
 	if !entry.CanEquip {
 		entry.EquipReason = "mechanics"
 	}
@@ -116,7 +116,7 @@ func equipmentOption(input character.Inputs, index int, item character.Item, rec
 		entry.AttuneReason = "not-required"
 		return entry
 	}
-	if !characterEquipmentMechanics(attuned, record, proposed, records) {
+	if !characterEquipmentMechanics(attuned, proposed, records) {
 		entry.AttuneReason = "mechanics"
 		return entry
 	}
@@ -127,7 +127,7 @@ func equipmentOption(input character.Inputs, index int, item character.Item, rec
 	duplicate := false
 	if profile.Constants.Character.UniqueAttunement && item.Reference != nil {
 		for _, other := range input.Play.Inventory {
-			if other.ID != item.ID && other.Quantity > 0 && other.Attuned && other.Reference != nil && *other.Reference == *item.Reference {
+			if other.ID != item.ID && other.Quantity > 0 && other.Attuned && other.Reference != nil && itemIdentityOf(other) == itemIdentityOf(item) {
 				duplicate = true
 			}
 		}

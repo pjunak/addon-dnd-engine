@@ -1,7 +1,6 @@
 package rules
 
 import (
-	"encoding/json"
 	"math"
 	"slices"
 	"sort"
@@ -26,16 +25,16 @@ type characterEffectSource struct {
 func activeCharacterItems(input character.Inputs, records Records) map[string]bool {
 	items := append([]character.Item(nil), input.Play.Inventory...)
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
-	active, applied := map[string]bool{}, map[character.Reference]bool{}
+	active, applied := map[string]bool{}, map[itemIdentity]bool{}
 	for _, item := range items {
-		if item.Reference == nil || item.Quantity < 1 || item.Location != "equipped" || characterItemSuspended(input, item.ID) || applied[*item.Reference] {
+		if item.Reference == nil || item.Quantity < 1 || item.Location != "equipped" || characterItemSuspended(input, item.ID) || applied[itemIdentityOf(item)] {
 			continue
 		}
 		record := recordByID(records, item.Reference.Kind, item.Reference.ID)
 		if record == nil || truth(record["attunement"]) && !item.Attuned {
 			continue
 		}
-		applied[*item.Reference] = true
+		applied[itemIdentityOf(item)] = true
 		active[item.ID] = true
 	}
 	return active
@@ -54,13 +53,12 @@ func characterEffectSources(input character.Inputs, records Records) []character
 		if item.Reference == nil {
 			continue
 		}
-		record := recordByID(records, item.Reference.Kind, item.Reference.ID)
-		if text(record["characterMechanics"]) == "narrative" {
+		record, valid := itemRecord(item, input, records)
+		if !valid || text(record["characterMechanics"]) == "narrative" {
 			continue
 		}
-		var effects []character.Effect
-		body, _ := json.Marshal(record["characterEffects"])
-		if json.Unmarshal(body, &effects) != nil {
+		effects, err := itemEffects(record)
+		if err != nil {
 			continue
 		}
 		effects = append(effects, focusEffects(item, records)...)
@@ -85,8 +83,8 @@ func characterItemGrantSources(input character.Inputs, records Records) []any {
 		if item.Reference == nil || item.Reference.Kind != "magic-item" {
 			continue
 		}
-		record := recordByID(records, item.Reference.Kind, item.Reference.ID)
-		if text(record["characterMechanics"]) == "narrative" {
+		record, valid := itemRecord(item, input, records)
+		if !valid || text(record["characterMechanics"]) == "narrative" {
 			continue
 		}
 		grants, valid := characterItemGrants(record, records)
@@ -145,18 +143,20 @@ func clearCharacterItemState(input *character.Inputs, id string) {
 	}
 }
 
-func validateCharacterItemMechanics(item character.Item, record Object, input character.Inputs, records Records, result *character.Result) {
+func validateCharacterItemMechanics(item character.Item, input character.Inputs, records Records, result *character.Result) {
 	if item.Reference.Kind != "magic-item" || item.Quantity < 1 || item.Location != "equipped" && !item.Attuned {
 		return
 	}
+	record, partsValid := itemRecord(item, input, records)
 	// What an item is (its base weapon or armor) is checked whatever its
 	// mechanics status; only its bonus and focus are mechanical effects.
 	base, baseValid := magicBaseItem(record)
 	focus, focusValid := spellcastingFocus(record)
-	if !baseValid || !focusValid {
+	if !baseValid || !focusValid || !partsValid {
 		addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("This item declares an unsupported effect; its source needs correction."), "blocker", item.Reference)
 	} else {
 		validateCharacterItemForm(item, records, result)
+		validateCharacterItemVariant(item, record, result)
 	}
 	status := text(record["characterMechanics"])
 	if status == "narrative" {
@@ -165,16 +165,13 @@ func validateCharacterItemMechanics(item character.Item, record Object, input ch
 		}
 		return
 	}
-	if record["characterEffects"] != nil {
-		var effects []character.Effect
-		body, _ := json.Marshal(record["characterEffects"])
-		if json.Unmarshal(body, &effects) != nil {
-			addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("The item declares malformed character effects."), "blocker", item.Reference)
-		}
-		for _, effect := range effects {
-			if !validCharacterEffect(effect) {
-				addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("This item declares an unsupported effect; its source needs correction."), "blocker", item.Reference)
-			}
+	effects, err := itemEffects(record)
+	if err != nil {
+		addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("The item declares malformed character effects."), "blocker", item.Reference)
+	}
+	for _, effect := range effects {
+		if !validCharacterEffect(effect) {
+			addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("This item declares an unsupported effect; its source needs correction."), "blocker", item.Reference)
 		}
 	}
 	if _, valid := characterItemGrants(record, records); !valid {
@@ -355,10 +352,30 @@ func validItemCastingAbility(declaration Object) bool {
 }
 
 func validItemResource(resource Object) bool {
-	if recharge, exists := resource["recharge"]; exists && recharge != "short" && recharge != "long" {
+	if recharge, exists := resource["recharge"]; exists && recharge != "short" && recharge != "long" && !validItemRecharge(recharge) {
 		return false
 	}
 	return onlyKeys(resource, "key", "name", "fixed", "recharge") && itemLocalID(resource["key"]) && itemWhole(resource["fixed"], 1, 100) && itemOptionalText(resource, "name", 120)
+}
+
+// validItemRecharge checks a list of when an item's uses come back: none for
+// uses that never do, or a rest or dawn with everything, a number or a roll.
+func validItemRecharge(value any) bool {
+	entries := values(value)
+	if entries == nil || len(entries) > 2 {
+		return false
+	}
+	for _, raw := range entries {
+		entry := object(raw)
+		if entry == nil || !onlyKeys(entry, "on", "amount") || !character.RechargeOn(text(entry["on"])).Valid() {
+			return false
+		}
+		roll := object(entry["amount"])
+		if entry["amount"] != "full" && !itemWhole(entry["amount"], 1, 100) && (len(roll) != 1 || !character.ValidRechargeRoll(text(roll["roll"]))) {
+			return false
+		}
+	}
+	return true
 }
 
 // validItemSpell accepts fixed spell IDs or one spell choice. A leveled spell
@@ -375,7 +392,13 @@ func validItemSpell(spell Object, resources []string, records Records) bool {
 	}
 	cast := spell["resource"] != nil || truth(spell["atWill"])
 	if _, fixed := spell["ids"]; fixed {
-		if !onlyKeys(spell, "ids", "resource", "atWill") || len(values(spell["ids"])) == 0 || !itemTexts(spell["ids"], 200) {
+		if level, exists := spell["castAtLevel"]; exists && !itemWhole(level, 1, 9) {
+			return false
+		}
+		if dc, exists := spell["saveDC"]; exists && !itemWhole(dc, 1, 30) {
+			return false
+		}
+		if !onlyKeys(spell, "ids", "resource", "atWill", "castAtLevel", "saveDC") || len(values(spell["ids"])) == 0 || !itemTexts(spell["ids"], 200) {
 			return false
 		}
 		for _, id := range stringsOf(spell["ids"]) {

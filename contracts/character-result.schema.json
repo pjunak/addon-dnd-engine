@@ -1295,6 +1295,9 @@
         "key": {
           "type": "string"
         },
+        "limit": {
+          "type": "integer"
+        },
         "mode": {
           "enum": [
             "add",
@@ -1459,6 +1462,12 @@
         },
         "slot": {
           "type": "string"
+        },
+        "variants": {
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -2235,6 +2244,9 @@
         "spellId": {
           "type": "string"
         },
+        "variantId": {
+          "type": "string"
+        },
         "weightLb": {
           "type": "number"
         }
@@ -2971,11 +2983,25 @@
                 "abilityMod"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "roll": {
+                  "pattern": "^[1-9]\\d?d(?:4|6|8|10|12|20)(?:\\+[1-9]\\d?)?$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "roll"
+              ],
+              "type": "object"
             }
           ]
         },
         "on": {
           "enum": [
+            "dawn",
             "long",
             "short",
             "shortOrLong"
@@ -4320,6 +4346,9 @@
         "ritualOnly": {
           "type": "boolean"
         },
+        "saveDC": {
+          "type": "integer"
+        },
         "school": {
           "type": "string"
         },
@@ -4409,6 +4438,9 @@
         },
         "ritualOnly": {
           "type": "boolean"
+        },
+        "saveDC": {
+          "type": "integer"
         },
         "school": {
           "type": "string"

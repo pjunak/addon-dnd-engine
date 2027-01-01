@@ -193,7 +193,7 @@ func fullRecharge(rests ...character.RechargeOn) []character.Recharge {
 }
 
 // rechargeAmountOf reads a declared amount: "full", "halfLevel", a number of
-// uses or {abilityMod}. Anything else restores nothing.
+// uses, {abilityMod} or {roll}. Anything else restores nothing.
 func rechargeAmountOf(value any) character.RechargeAmount {
 	switch text(value) {
 	case "full":
@@ -203,6 +203,9 @@ func rechargeAmountOf(value any) character.RechargeAmount {
 	}
 	if ability := text(object(value)["abilityMod"]); ability != "" {
 		return character.RechargeAmount{Ability: ability}
+	}
+	if roll := text(object(value)["roll"]); character.ValidRechargeRoll(roll) {
+		return character.RechargeAmount{Roll: roll}
 	}
 	return character.RechargeAmount{Uses: max(0, integer(value, 0))}
 }

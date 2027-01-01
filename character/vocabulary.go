@@ -278,16 +278,18 @@ var resourceKinds = map[ResourceKind]bool{ResourcePool: true, ResourceSlot: true
 
 func (ResourceKind) EnumValues() []string { return sortedValues(resourceKinds) }
 
-// RechargeOn is the rest that restores a resource.
+// RechargeOn is when a resource comes back: a rest, or dawn, which the players
+// apply themselves because a rest is not a day.
 type RechargeOn string
 
 const (
 	RechargeShort       RechargeOn = "short"
 	RechargeLong        RechargeOn = "long"
 	RechargeShortOrLong RechargeOn = "shortOrLong"
+	RechargeDawn        RechargeOn = "dawn"
 )
 
-var rechargeOns = map[RechargeOn]bool{RechargeShort: true, RechargeLong: true, RechargeShortOrLong: true}
+var rechargeOns = map[RechargeOn]bool{RechargeShort: true, RechargeLong: true, RechargeShortOrLong: true, RechargeDawn: true}
 
 func (RechargeOn) EnumValues() []string { return sortedValues(rechargeOns) }
 func (on RechargeOn) Valid() bool       { return rechargeOns[on] }

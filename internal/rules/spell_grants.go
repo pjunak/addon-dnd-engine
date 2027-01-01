@@ -17,6 +17,7 @@ type spellGrantOptions struct {
 	castResourceCost int
 	castAtLevel      *float64
 	resourceKey      string
+	saveDC           int
 }
 
 func hydrateSpellGrants(
@@ -123,7 +124,7 @@ func hydrateSpellGrants(
 			Free:           nullableText(options.free), CastingAbility: nullableText(options.castingAbility),
 			CastAtLevel: options.castAtLevel, ResourceKey: options.resourceKey,
 			AtWill: options.atWill, RitualOnly: options.ritualOnly,
-			CastResource: options.castResource,
+			CastResource: options.castResource, SaveDC: options.saveDC,
 		}
 		if options.castResource != "" && options.castResourceCost > 1 {
 			entry.CastResourceCost = options.castResourceCost
@@ -143,13 +144,17 @@ func hydrateSpellGrants(
 				castAtLevel = &value
 			}
 		}
+		if level := integer(spell["castAtLevel"], 0); level > 0 {
+			value := float64(level)
+			castAtLevel = &value
+		}
 		if classID := text(spell["classId"]); classID != "" {
 			source.ClassID = classID
 		}
 		options := spellGrantOptions{
 			alwaysPrepared: truth(spell["alwaysPrepared"]), free: text(spell["free"]),
 			castingAbility: castingAbility, atWill: truth(spell["atWill"]), ritualOnly: truth(spell["ritualOnly"]),
-			castAtLevel: castAtLevel,
+			castAtLevel: castAtLevel, saveDC: integer(spell["saveDC"], 0),
 		}
 		// A spell cast by spending a declared resource (a key, or {key, cost}),
 		// such as Misty Step through Steps of the Fey.

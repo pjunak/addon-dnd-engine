@@ -193,6 +193,9 @@ type EquipmentGuidance struct {
 	// with several, the owner picks one.
 	BaseItems []Option `json:"baseItems,omitempty"`
 	Bonuses   []int    `json:"bonuses,omitempty"`
+	// Variants are the kinds the item's record describes; the owner picks the
+	// one this copy is.
+	Variants []Option `json:"variants,omitempty"`
 }
 
 type HandsGuidance struct {

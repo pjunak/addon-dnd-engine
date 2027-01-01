@@ -735,6 +735,8 @@ attack bonus and spell save DC (`spellAttack`, `spellSaveDC`). A spell target's
 spellcasting class; its explanation terms land on each matching
 `spellcasting.perClass.<n>` value.
 Conditions are always/equipped/attuned with optional effective level and expiry.
+An `add` effect on an ability score may have a `limit`: it raises the score to at
+most that and never lowers a higher one ("increases by 2, to a maximum of 20").
 Conflicting absolute replacements, impossible bounds and unknown resources
 block activation. Inventory IDs identify individual items. Duplicate magic-item
 properties are suppressed deterministically and explained; the profile can
@@ -797,8 +799,8 @@ and distinct within their list.
 | --- | --- |
 | `advantages` | `{on, mode?, abilities?, skills?, when?}`; `on` is `save`, `check`, `attack`, `initiative`, `concentration` or `deathSave`, `mode` is `advantage` or `disadvantage`, `when` at most 200 characters |
 | `castingAbility` | `{fixed: <ability>}` or `{id, choose: [<abilities>]}` |
-| `resources` | `{key, name?, fixed, recharge?}`; `fixed` is 1–100 and `recharge` `short` or `long` (Long Rest when omitted) |
-| `spells` | `{ids, resource?, atWill?}`, or one choice `{id, choose, spellLevel?, maxSpellLevel?, from?, resource?, atWill?}` with `choose` 1–10 and at least one numeric level bound (0–9); `from` takes `class`, `school`, `ids`, `castingTime` and `ritual` |
+| `resources` | `{key, name?, fixed, recharge?}`; `fixed` is 1–100 and `recharge` `short` or `long` (Long Rest when omitted), or a list of at most two `{on, amount}`: `on` is `short`, `long`, `shortOrLong` or `dawn` and `amount` is `"full"`, 1–100 or `{roll: "1d6+1"}`; an empty list never recharges |
+| `spells` | `{ids, resource?, atWill?, castAtLevel?, saveDC?}`, or one choice `{id, choose, spellLevel?, maxSpellLevel?, from?, resource?, atWill?}` with `choose` 1–10 and at least one numeric level bound (0–9); `from` takes `class`, `school`, `ids`, `castingTime` and `ritual` |
 | `activations` | `{id, name?, condition?, modifiers?}`; modifier targets are `advantage` (the advantage keys), `sense` `{key, value}`, `senseBonus` `{key, add}`, `flySpeed`, `swimSpeed`, `climbSpeed` or `burrowSpeed` `{value}`, and `resistance`, `conditionImmunity` or `damageImmunity` `{value}` |
 | `resistances`, `damageImmunities`, `conditionImmunities`, `languages` | IDs |
 | `speeds` | `fly`, `swim`, `climb` or `burrow`, each 1–1000 or `"speed"` |
@@ -806,6 +808,13 @@ and distinct within their list.
 | `acBonuses` | `{add, requires?}`; `add` is 1–10 and `requires` takes `noArmor`, `noShield`, `armorTypes` and `notArmorTypes` |
 | `acFormulas` | `{id, name, base, addAbilities?, requires?}`, an Armor Class without armor; `base` is 1–30 |
 | `conditions` | `{id, name, summary?}`; `summary` at most 2,000 characters |
+
+Uses that return at dawn stay as they are through every rest: the calculation
+knows no days, so the players add what the item says, rolling its dice.
+`castAtLevel` (1–9) is the level the item casts the spell at, when not the
+spell's own, and `saveDC` (1–30) the item's own save DC. A wand that casts one
+spell at several levels lists it once for each, and each is a granted spell of
+its own with the key `item:<instance>:<spell>@<level>`.
 
 A spell's `resource` is one of the item's own resource keys, or `{key, cost}`
 with `cost` 1–100. A leveled spell needs `resource` or `atWill: true`. A
@@ -842,6 +851,31 @@ play. Item spells never qualify for attunement prerequisites.
 inventory order, whatever its `characterMechanics`, so a sheet can show its
 text without re-deriving the active rule. Older Engines ignore `grants`: such
 items stay valid but have no effect.
+
+### Kinds of one item and its wearer
+
+A `magic-item` record that describes several kinds of one item lists them in
+`variants`; `byWearer` holds what only some species gain from it.
+
+```jsonc
+"variants": [   // 2 to 50, distinct kebab-case IDs
+  { "id": "hill", "name": "Hill Giant",
+    "characterEffects": [{ "target": "abilityScore", "key": "STR", "mode": "minimum", "value": 21 }] },
+  { "id": "storm", "name": "Storm Giant", "characterEffects": [] } ],
+"byWearer": [   // each with species or notSpecies, a list of species IDs
+  { "notSpecies": ["dwarf"], "grants": { "senses": { "darkvision": 60 } } } ]
+```
+
+Each part may declare `characterEffects` and `grants`, which join the record's
+own: lists of one grant are joined, distances merged. An inventory instance
+picks its kind as `inputs.play.inventory[].variantId` from
+`guidance.equipment[<instance>].variants` (`{id, label}`, in record order).
+While the item is equipped or attuned, a missing pick is the warning
+`item-variant:<instance>` and only the record's own effects apply; a pick the
+record does not offer is a blocker with the same ID. Copies of different kinds
+are different items for stacking and for attuning more than one copy. Without a
+species yet, no `byWearer` part applies. Both fields are read all or nothing
+and raise the `item-effects:<instance>` blocker when malformed.
 
 ### Magic weapons and armor
 

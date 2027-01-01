@@ -22,7 +22,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.21 // indirect
 	github.com/mattn/go-shellwords v1.0.12 // indirect
 	github.com/nishanths/exhaustive v0.16.1 // indirect
-	github.com/pjunak/ttrpg-codex v0.0.0-20270101013710-525e0d4fdbe1 // indirect
+	github.com/pjunak/ttrpg-codex v0.0.0-20270101020055-11c62dd9a161 // indirect
 	github.com/rhysd/actionlint v1.7.12 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect

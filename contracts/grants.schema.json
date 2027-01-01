@@ -1097,6 +1097,18 @@
                           "abilityMod"
                         ],
                         "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "roll": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "roll"
+                        ],
+                        "type": "object"
                       }
                     ]
                   },
@@ -1209,6 +1221,9 @@
         "atWill": {
           "type": "boolean"
         },
+        "castAtLevel": {
+          "type": "integer"
+        },
         "castAtLevelByLevel": {
           "items": {
             "$ref": "#/$defs/CastAtLevelStep"
@@ -1283,6 +1298,9 @@
         "ritualOnly": {
           "type": "boolean"
         },
+        "saveDC": {
+          "type": "integer"
+        },
         "spellLevel": {
           "type": "integer"
         }
@@ -1325,6 +1343,18 @@
                         },
                         "required": [
                           "abilityMod"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "roll": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "roll"
                         ],
                         "type": "object"
                       }

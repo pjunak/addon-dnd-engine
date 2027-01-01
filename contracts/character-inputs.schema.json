@@ -211,6 +211,9 @@
         "key": {
           "type": "string"
         },
+        "limit": {
+          "type": "integer"
+        },
         "mode": {
           "enum": [
             "add",
@@ -387,6 +390,9 @@
           "$ref": "#/$defs/Reference"
         },
         "spellId": {
+          "type": "string"
+        },
+        "variantId": {
           "type": "string"
         },
         "weightLb": {

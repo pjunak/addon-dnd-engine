@@ -177,8 +177,14 @@ func selectCastingAbility(decisions Object, sheet *character.Calculation, comman
 	return refuse("This spellcasting ability choice is no longer available.")
 }
 
+// spellGrantKey names a granted spell. An item that casts one spell at several
+// levels, such as a Wand of Fireballs, grants each level on its own.
 func spellGrantKey(grant character.SpellGrant) string {
-	return grantOwner(grant.Source) + ":" + grant.Ref
+	key := grantOwner(grant.Source) + ":" + grant.Ref
+	if itemSpell(grant) && grant.CastAtLevel != nil {
+		key += "@" + strconv.Itoa(int(*grant.CastAtLevel))
+	}
+	return key
 }
 
 func castGrantedSpell(decisions Object, sheet *character.Calculation, command character.PlayCommand, records Records) error {

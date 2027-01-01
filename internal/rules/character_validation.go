@@ -155,9 +155,9 @@ func validateCharacter(input character.Inputs, decisions Object, records Records
 			block("item-source:"+item.ID, "inventory", engineText("An item source is unavailable. Keep the saved sheet or review a replacement."))
 			continue
 		}
-		validateCharacterItemMechanics(item, record, input, records, result)
+		validateCharacterItemMechanics(item, input, records, result)
 		if item.Attuned {
-			identity := "attuned:" + item.Reference.Kind + ":" + item.Reference.ID
+			identity := "attuned:" + item.Reference.Kind + ":" + item.Reference.ID + ":" + item.VariantID
 			if profile.Constants.Character.UniqueAttunement && seen[identity] {
 				block("attunement-duplicate:"+item.ID, "inventory", engineText("Only one copy of this item can be attuned."))
 			}

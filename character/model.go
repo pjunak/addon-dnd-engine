@@ -110,6 +110,9 @@ type Item struct {
 	// spellcasting focus whose record offers several base records or bonuses.
 	BaseItemID string `json:"baseItemId,omitempty"`
 	Bonus      int    `json:"bonus,omitempty"`
+	// VariantID is the owner's pick of the record's variants, such as the
+	// giant of a Belt of Giant Strength.
+	VariantID string `json:"variantId,omitempty"`
 }
 type Container struct {
 	ID   string `json:"id"`
@@ -176,6 +179,9 @@ type Effect struct {
 	Key    string       `json:"key,omitempty"`
 	Mode   EffectMode   `json:"mode"`
 	Value  int          `json:"value"`
+	// Limit bounds an addition to an ability score: it raises the score to at
+	// most this value and never lowers a higher one.
+	Limit int `json:"limit,omitempty"`
 }
 type Grant struct {
 	ID             string         `json:"id"`

@@ -55,11 +55,11 @@ func TestAttackModifiersApplyMartialArtsRageAndArchery(t *testing.T) {
 		}
 		return items
 	}
-	monk := hydrateView(Object{
+	monk := hydrateView(decisionsFrom(Object{
 		"baseStats": Object{"STR": 10, "DEX": 16},
 		"classes":   []any{Object{"classId": "monk", "level": 5}},
 		"inventory": equipped("club"),
-	}, records, &profile).Sheet
+	}), records, &profile).Sheet
 	// Martial Arts swaps in DEX and the larger 1d8 die for unarmed strikes and simple melee weapons.
 	if unarmed := attackNamed(monk, "Unarmed Strike"); unarmed["damage"] != "1d8 +3" || integer(unarmed["attackBonus"], 0) != 6 || !truth(unarmed["unarmed"]) {
 		t.Fatalf("monk unarmed = %+v", unarmed)
@@ -67,23 +67,23 @@ func TestAttackModifiersApplyMartialArtsRageAndArchery(t *testing.T) {
 	if club := attackNamed(monk, "Club"); club["damage"] != "1d8 +3" || club["ability"] != "DEX" {
 		t.Fatalf("monk club = %+v", club)
 	}
-	armored := hydrateView(Object{
+	armored := hydrateView(decisionsFrom(Object{
 		"baseStats": Object{"STR": 10, "DEX": 16},
 		"classes":   []any{Object{"classId": "monk", "level": 5}},
 		"inventory": equipped("leather"),
-	}, records, &profile).Sheet
+	}), records, &profile).Sheet
 	if unarmed := attackNamed(armored, "Unarmed Strike"); unarmed["damage"] != "1" || unarmed["ability"] != "STR" {
 		t.Fatalf("armored monk unarmed = %+v", unarmed)
 	}
 
 	rage := func(active bool) Object {
-		return hydrateView(Object{
+		return hydrateView(decisionsFrom(Object{
 			"baseStats":      Object{"STR": 16, "DEX": 14},
 			"classes":        []any{Object{"classId": "brute", "level": 9}},
 			"inventory":      equipped("rapier", "shortbow"),
 			"feats":          []any{Object{"featId": "archery"}},
 			"activeFeatures": Object{"feature:brute-rage:rage": active},
-		}, records, &profile).Sheet
+		}), records, &profile).Sheet
 	}
 	raging := rage(true)
 	if rapier := attackNamed(raging, "Rapier"); rapier["damage"] != "1d8 +6" || rapier["ability"] != "STR" || len(objects(rapier["modifiers"])) != 1 {
@@ -116,12 +116,12 @@ func TestPactWeaponActivationGrantsProficiencyAndCharisma(t *testing.T) {
 			"match": []any{Object{"range": "melee", "unarmed": false}},
 		}}}}})
 	sheet := func(active bool) Object {
-		return hydrateView(Object{
+		return hydrateView(decisionsFrom(Object{
 			"baseStats":      Object{"STR": 12, "DEX": 10, "CHA": 18},
 			"classes":        []any{Object{"classId": "hexer", "level": 1}},
 			"inventory":      []any{Object{"ref": "rapier", "location": "equipped"}, Object{"ref": "shortbow", "location": "equipped"}},
 			"activeFeatures": Object{"feature:hexer-pact:pact-weapon": active},
-		}, records, &profile).Sheet
+		}), records, &profile).Sheet
 	}
 	// The pact weapon is proficient and uses Charisma: +2 proficiency +4 CHA.
 	pact := sheet(true)
@@ -154,11 +154,11 @@ func TestAttackRowsGiveReachAndRange(t *testing.T) {
 		"damage": "1d4", "damageType": "piercing", "properties": []any{"finesse", "thrown"}, "thrownRange": Object{"normal": 20, "long": 60}})
 	put(Object{"kind": "weapon", "id": "longbow", "name": "Longbow", "category": "martial", "range": "ranged",
 		"damage": "1d8", "damageType": "piercing", "properties": []any{"ammunition", "heavy", "two-handed"}, "rangeNormalLong": Object{"normal": 150, "long": 600}})
-	decisions := Object{
+	decisions := decisionsFrom(Object{
 		"classes": []any{Object{"classId": "brute", "level": 1}},
 		"inventory": []any{Object{"ref": "club", "location": "equipped"}, Object{"ref": "glaive", "location": "equipped"},
 			Object{"ref": "javelin", "location": "equipped"}, Object{"ref": "dart", "location": "equipped"}, Object{"ref": "longbow", "location": "equipped"}},
-	}
+	})
 	// Without the ruleset's melee reach, rows still carry the record's ranges.
 	plain := hydrateView(decisions, records, &profile).Sheet
 	if club := attackNamed(plain, "Club"); club["reach"] != nil || club["range"] != nil {

@@ -12,45 +12,40 @@ import (
 // Spending hit dice is covered through ApplyCharacterPlay, which records rolls.
 func TestPlayRestPreservesAuthoredState(t *testing.T) {
 	profile := syntheticRuleset(t)
-	decisions := Object{"classes": []any{Object{"classId": "wizard", "level": 5}}, "baseStats": Object{"CON": 14}, "hp": 8, "tempHp": 4,
-		"resourceUses": Object{"hit-dice-d6": 1, "slot-1": 0}, "notes": "Keep me", "resources": []any{Object{"id": "manual", "current": 0, "max": 3}}}
+	decisions := decisionsFrom(Object{"classes": []any{Object{"classId": "wizard", "level": 5}}, "baseStats": Object{"CON": 14}, "hp": 8, "tempHp": 4,
+		"resourceUses": Object{"hit-dice-d6": 1, "slot-1": 0}})
 	before, _ := json.Marshal(decisions)
 	short, err := applyPlayFixture(decisions, Object{"operation": "rest", "rest": "short"}, syntheticRecords(), profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if integer(object(short["resourceUses"])["slot-1"], -1) != 0 || integer(short["hp"], 0) != 8 {
+	if short.ResourceUses["slot-1"] != 0 || short.HP != 8 {
 		t.Fatalf("short = %+v", short)
 	}
 	long, err := applyPlayFixture(short, Object{"operation": "rest", "rest": "long"}, syntheticRecords(), profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if integer(long["tempHp"], -1) != 0 || integer(long["hp"], 0) != 32 || object(long["resourceUses"])["slot-1"] != nil {
+	if _, spent := long.ResourceUses["slot-1"]; long.TempHP != 0 || long.HP != 32 || spent {
 		t.Fatalf("long = %+v", long)
 	}
 	after, _ := json.Marshal(decisions)
-	manualBefore, _ := json.Marshal(decisions["resources"])
-	manualAfter, _ := json.Marshal(long["resources"])
-	if string(before) != string(after) || string(manualBefore) != string(manualAfter) || text(long["notes"]) != "Keep me" {
-		t.Fatal("Play changes altered authored or input state")
-	}
-	if _, err := applyPlayFixture(Object{"maxHp": 32, "hp": 12}, Object{"operation": "rest", "rest": "long"}, syntheticRecords(), profile); err == nil {
-		t.Fatal("Replaced a hand-filled HP maximum without a valid class")
+	if string(before) != string(after) {
+		t.Fatal("Play changes altered input state")
 	}
 }
 
 func TestPlayRestSharesHalfLevelRecoveryAndRecognizesEitherRest(t *testing.T) {
-	decisions := Object{"resourceUses": Object{"d6": 0, "d10": 0, "pool": 0}}
+	decisions := decisionsFrom(Object{"resourceUses": Object{"d6": 0, "d10": 0, "pool": 0}})
 	sheet := decodeAs[*character.Calculation](Object{"totalLevel": 5, "resources": []any{
 		Object{"key": "d6", "kind": "hitdice", "max": 3, "recharge": []any{Object{"on": "long", "amount": "halfLevel"}}},
 		Object{"key": "d10", "kind": "hitdice", "max": 2, "recharge": []any{Object{"on": "long", "amount": "halfLevel"}}},
 		Object{"key": "pool", "max": 2, "recharge": []any{Object{"on": "shortOrLong", "amount": "full"}}},
 	}})
 	applyRest(decisions, sheet, character.RestLong)
-	uses := object(decisions["resourceUses"])
-	if integer(uses["d6"], 3)+integer(uses["d10"], 2) != 2 || uses["pool"] != nil {
-		t.Fatalf("uses = %+v", uses)
+	remaining := func(key string) int { return remainingResource(decisions, findPlayResource(sheet, key)) }
+	if remaining("d6")+remaining("d10") != 2 || remaining("pool") != 2 {
+		t.Fatalf("uses = %+v", decisions.ResourceUses)
 	}
 }
 
@@ -68,7 +63,7 @@ func TestPlaySpellSelectionCastingAndRemoval(t *testing.T) {
 		}
 		records.byKind["spell"][text(spell["id"])] = additional.byKind["spell"][text(spell["id"])]
 	}
-	decisions := Object{"classes": []any{Object{"classId": "wizard", "level": 5}}}
+	decisions := decisionsFrom(Object{"classes": []any{Object{"classId": "wizard", "level": 5}}})
 	selectSpell := func(selection, ref string, selected bool) error {
 		next, err := applyPlayFixture(decisions, Object{"operation": "select-spell", "classId": "wizard", "ref": ref, "selection": selection, "selected": selected}, records, profile)
 		if err == nil {
@@ -91,10 +86,10 @@ func TestPlaySpellSelectionCastingAndRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if integer(object(next["resourceUses"])["slot-2"], -1) != 2 {
-		t.Fatalf("slots = %+v", next["resourceUses"])
+	if next.ResourceUses["slot-2"] != 2 {
+		t.Fatalf("slots = %+v", next.ResourceUses)
 	}
-	object(next["resourceUses"])["slot-2"] = 0
+	next.ResourceUses["slot-2"] = 0
 	if _, err := applyPlayFixture(next, Object{"operation": "cast-spell", "classId": "wizard", "ref": "ward", "slot": "slot-2"}, records, profile); err == nil {
 		t.Fatal("Cast with exhausted slots")
 	}
@@ -108,7 +103,7 @@ func TestPlaySpellSelectionCastingAndRemoval(t *testing.T) {
 	if err := selectSpell("spellbook", "ward", false); err != nil {
 		t.Fatal(err)
 	}
-	if len(stringsOf(object(decisions["preparedSpells"])["wizard"])) != 0 {
+	if len(decisions.PreparedSpells["wizard"]) != 0 {
 		t.Fatal("Forgotten spell remained prepared")
 	}
 }
@@ -126,7 +121,7 @@ func TestPlayChangeRejectsMalformedRequests(t *testing.T) {
 }
 
 func TestBuilderPublishesSelectedFeatAbilityBudget(t *testing.T) {
-	plan := view(BuilderPlan(Object{"classes": []any{Object{"classId": "fighter", "level": 19}}, "featureChoices": Object{"asi:fighter:19": "feat", "asi:fighter:19:feat": "boon-of-fortitude"}}, syntheticRecords(), syntheticRuleset(t)))
+	plan := view(BuilderPlan(decisionsFrom(Object{"classes": []any{Object{"classId": "fighter", "level": 19}}, "featureChoices": Object{"asi:fighter:19": "feat", "asi:fighter:19:feat": "boon-of-fortitude"}}), syntheticRecords(), syntheticRuleset(t)))
 	for _, choice := range objects(plan["classChoices"]) {
 		if text(choice["id"]) != "asi:fighter:19" {
 			continue
@@ -143,7 +138,7 @@ func TestBuilderPublishesSelectedFeatAbilityBudget(t *testing.T) {
 func TestPlayFeatureChangesRefreshModifiersAndPactRest(t *testing.T) {
 	profile := syntheticRuleset(t)
 	records := syntheticRecords()
-	decisions := Object{"classes": []any{Object{"classId": "warlock", "level": 5}}, "feats": []any{Object{"featId": "guardian"}}, "resourceUses": Object{"pact-slot": 0}, "hp": 2}
+	decisions := decisionsFrom(Object{"classes": []any{Object{"classId": "warlock", "level": 5}}, "feats": []any{Object{"featId": "guardian"}}, "resourceUses": Object{"pact-slot": 0}, "hp": 2})
 	before := hydrateView(NormalizeBuilderDecisions(decisions, records, profile), records, &profile).Sheet
 	activation := objects(before["activations"])[0]
 	next, err := applyPlayFixture(decisions, Object{"operation": "toggle-feature", "key": activation["key"], "enabled": true}, records, profile)
@@ -158,18 +153,18 @@ func TestPlayFeatureChangesRefreshModifiersAndPactRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if object(next["resourceUses"])["pact-slot"] != nil || !truth(object(next["activeFeatures"])[text(activation["key"])]) {
+	if _, spent := next.ResourceUses["pact-slot"]; spent || !next.ActiveFeatures[text(activation["key"])] {
 		t.Fatalf("Short rest = %+v", next)
 	}
 	next, err = applyPlayFixture(next, Object{"operation": "rest", "rest": "long"}, records, profile)
-	if err != nil || len(object(next["activeFeatures"])) != 0 {
+	if err != nil || len(next.ActiveFeatures) != 0 {
 		t.Fatalf("Long rest = %+v, %v", next, err)
 	}
 }
 
 // Compose low-level play regressions independently of the typed character
 // boundary; public command validation is covered by character tests.
-func applyPlayFixture(decisions, change Object, records Records, profile Ruleset) (Object, error) {
+func applyPlayFixture(decisions *Decisions, change Object, records Records, profile Ruleset) (*Decisions, error) {
 	body, _ := json.Marshal(change)
 	command, err := character.DecodePlayCommand(body)
 	if err != nil {
@@ -177,9 +172,6 @@ func applyPlayFixture(decisions, change Object, records Records, profile Ruleset
 	}
 	next := NormalizeBuilderDecisions(decisions, records, profile)
 	sheet := Hydrate(next, records, profile).Sheet
-	if sheet.Derived.MaxHP <= 0 && integer(decisions["maxHp"], 0) > 0 {
-		return nil, fmt.Errorf("Choose a valid class in Builder before calculating play changes. Saved values have been kept.")
-	}
 	//exhaustive:ignore
 	switch command.Operation {
 	case character.PlayRest:
@@ -211,11 +203,7 @@ func applyPlayFixture(decisions, change Object, records Records, profile Ruleset
 		return nil, err
 	}
 	// Resolved feats are computation output, never authored feats.
-	if authored, exists := decisions["feats"]; exists {
-		next["feats"] = copyJSONValue(authored)
-	} else {
-		delete(next, "feats")
-	}
+	next.Feats = decisions.Feats
 	return next, nil
 }
 

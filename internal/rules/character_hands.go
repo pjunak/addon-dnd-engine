@@ -288,7 +288,7 @@ func (change *handChange) setGrip(grip character.Grip) error {
 // applyHandCommand applies a set-hand or set-grip change to a detached copy
 // of the inputs; legal unfinished builds may change hands.
 func applyHandCommand(input character.Inputs, records Records, profile Ruleset, apply func(*handChange) error) (character.Result, error) {
-	current := EvaluateCharacter(input, records, profile)
+	current := evaluateCharacter(input, records, profile, beforePlay)
 	input = cloneCharacter(current.Inputs)
 	if input.Play.Hands == nil {
 		input.Play.Hands = &character.Hands{Grip: character.GripOne}

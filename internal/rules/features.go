@@ -7,7 +7,7 @@ import (
 	"github.com/pjunak/addon-dnd-engine/character"
 )
 
-func hydrateFeatures(sheet *character.Calculation, classes []resolvedClass, records Records, selections Object) {
+func hydrateFeatures(sheet *character.Calculation, classes []resolvedClass, records Records, selections map[string]string) {
 	features := make([]character.SheetFeature, 0)
 	allRecords := recordCatalog(records, "feature")
 	// Generic slots such as Ability Score Improvement are one shared record that
@@ -101,7 +101,7 @@ func hydrateFeatures(sheet *character.Calculation, classes []resolvedClass, reco
 
 // Chosen options are acquired features of the class (or subclass) that
 // offers them, listed at the level their record names.
-func optionFeatureRows(current resolvedClass, records Records, selections Object) []character.SheetFeature {
+func optionFeatureRows(current resolvedClass, records Records, selections map[string]string) []character.SheetFeature {
 	rows := []character.SheetFeature{}
 	for _, option := range chosenOptions(current.ID, current.Level, current.Subclass, selections, records) {
 		source := character.Source{Type: character.SourceClass, ID: current.ID, Level: min(current.Level, max(1, integer(option.feature["level"], 1)))}
@@ -168,10 +168,10 @@ func subclassFeatures(current resolvedClass, records Records, allRecords []Objec
 	return result
 }
 
-func acquiredFeatRows(feats, acquisitions []Object) []character.SheetFeat {
+func acquiredFeatRows(feats []Object, acquisitions []character.Source) []character.SheetFeat {
 	counts := map[string]int{}
 	for _, acquisition := range acquisitions {
-		counts[text(acquisition["id"])]++
+		counts[acquisition.ID]++
 	}
 	result := []character.SheetFeat{}
 	seen := map[string]bool{}

@@ -70,11 +70,11 @@ func characterExpertiseOptions(input character.Inputs, plan character.Plan, reco
 	return result
 }
 
-func characterExpertiseBase(input character.Inputs, decisions Object, records Records, profile Ruleset) *character.Calculation {
+func characterExpertiseBase(input character.Inputs, decisions *Decisions, records Records, profile Ruleset) *character.Calculation {
 	normalized := NormalizeBuilderDecisions(decisions, records, profile)
 	// Keep proficiency from combined skillExpertise choices, but strip the
 	// calculated Expertise map. Hydration still applies fixed provider grants.
-	normalized["skillExpertise"] = Object{}
+	normalized.SkillExpertise = nil
 	detached := character.Result{Issues: []character.Issue{}}
 	applyCharacterAbilityEffects(input, normalized, &detached, profile, records)
 	return Hydrate(normalized, records, profile).Sheet

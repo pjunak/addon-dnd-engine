@@ -33,12 +33,11 @@ func collectGrantSources(
 	species Object,
 	lineage Object,
 	background Object,
-	feats []Object,
-	acquisitions []Object,
-	items []Object,
+	acquisitions []character.Source,
+	items []itemGrant,
 	records Records,
 	totalLevel int,
-	selections Object,
+	selections map[string]string,
 ) []grantSource {
 	result := make([]grantSource, 0)
 	add := func(record Object, source character.Source, level int) {
@@ -50,18 +49,11 @@ func collectGrantSources(
 			Record: record, Grants: object(record["grants"]), Source: source, Level: level,
 		})
 	}
-	features := recordCatalog(records, "feature")
 	for _, current := range classes {
 		add(current.Record, character.Source{Type: character.SourceClass, ID: current.ID}, current.Level)
 		subclass := recordByID(records, "subclass", current.Subclass)
 		add(subclass, character.Source{Type: character.SourceSubclass, ID: current.Subclass}, current.Level)
-		for _, feature := range features {
-			if text(feature["classId"]) != current.ID || text(feature["category"]) != "" || integer(feature["level"], 0) > current.Level {
-				continue
-			}
-			if subclassID := text(feature["subclassId"]); subclassID != "" && subclassID != current.Subclass {
-				continue
-			}
+		for _, feature := range acquiredFeatures(current.ID, current.Level, current.Subclass, records) {
 			add(feature, character.Source{Type: character.SourceFeature, ID: text(feature["id"])}, current.Level)
 		}
 		// Unchosen options are reference text; only chosen ones grant anything.
@@ -74,43 +66,21 @@ func collectGrantSources(
 		add(lineage, character.Source{Type: character.SourceSpecies, ID: text(species["id"])}, totalLevel)
 	}
 	add(background, character.Source{Type: character.SourceBackground, ID: text(background["id"])}, totalLevel)
-	if acquisitions == nil {
-		for _, feat := range feats {
-			add(feat, character.Source{Type: character.SourceFeat, ID: text(feat["id"])}, totalLevel)
-		}
-	} else {
-		for _, acquired := range acquisitions {
-			add(recordByID(records, "feat", text(acquired["id"])), sourceFromObject(acquired), totalLevel)
-		}
+	for _, acquired := range acquisitions {
+		add(recordByID(records, "feat", acquired.ID), acquired, totalLevel)
 	}
 	// Item grants were read through their allowlist; the stand-in record names
 	// the item, so no other item record field is read as a feature field.
 	for _, item := range items {
-		source := sourceFromObject(object(item["source"]))
 		result = append(result, grantSource{
-			Record: Object{"id": source.ID, "name": source.Name}, Grants: cloneObjectDeep(object(item["grants"])),
-			Source: source, Level: totalLevel, Inactive: !truth(item["active"]),
+			Record: Object{"id": item.Source.ID, "name": item.Source.Name}, Grants: item.Grants,
+			Source: item.Source, Level: totalLevel, Inactive: !item.Active,
 		})
 	}
 	return result
 }
 
-// sourceFromObject reads a source the Builder decisions carry as a map.
-func sourceFromObject(value Object) character.Source {
-	source := character.Source{
-		Type: character.SourceType(text(value["type"])), ID: text(value["id"]), Level: integer(value["level"], 0),
-		Name: text(value["name"]), ClassID: text(value["classId"]),
-	}
-	if ref := object(value["ref"]); ref != nil {
-		source.Ref = &character.Reference{Kind: text(ref["kind"]), ID: text(ref["id"])}
-	}
-	if acquisition := object(value["acquisition"]); acquisition != nil {
-		source.Acquisition = &character.Acquisition{ID: text(acquisition["id"]), Name: text(acquisition["name"]), ClassID: text(acquisition["classId"]), Level: integer(acquisition["level"], 0)}
-	}
-	return source
-}
-
-func applyChoicePackages(sources []grantSource, selected Object) []grantSource {
+func applyChoicePackages(sources []grantSource, selected map[string]string) []grantSource {
 	result := make([]grantSource, 0, len(sources))
 	for _, source := range sources {
 		source.Grants = selectedChoiceGrants(source.Grants, source.Source, selected)
@@ -121,17 +91,17 @@ func applyChoicePackages(sources []grantSource, selected Object) []grantSource {
 
 // Builder discovery and hydration must resolve the same selected package.
 // Only the declared top-level packages are interpreted; packages cannot recurse.
-func selectedChoiceGrants(grants Object, source character.Source, selected Object) Object {
+func selectedChoiceGrants(grants Object, source character.Source, selected map[string]string) Object {
 	for _, declaration := range objects(grants["choicePackages"]) {
 		choiceID := text(declaration["choiceId"])
 		if choiceID == "" {
 			continue
 		}
-		selectedValue := selected[grantOwner(source)+":"+choiceID]
-		if selectedValue == nil {
-			selectedValue = selected[choiceID]
+		picked, found := selected[grantOwner(source)+":"+choiceID]
+		if !found {
+			picked = selected[choiceID]
 		}
-		option := object(object(declaration["options"])[text(selectedValue)])
+		option := object(object(declaration["options"])[picked])
 		if option == nil {
 			continue
 		}
@@ -158,13 +128,13 @@ func grantValues(sources []grantSource, field string) []string {
 }
 
 func activeGrantModifiers(
-	decisions Object,
+	decisions *Decisions,
 	sheet *character.Calculation,
 	sources []grantSource,
 	classes []resolvedClass,
 	records Records,
 ) []activeModifier {
-	active := object(decisions["activeFeatures"])
+	active := decisions.ActiveFeatures
 	armor := equippedArmor(decisions, records)
 	activations := make([]character.Activation, 0)
 	modifiers := make([]activeModifier, 0)
@@ -195,7 +165,7 @@ func activeGrantModifiers(
 		for _, activation := range append(append([]Object(nil), objects(source.Record["activations"])...),
 			objects(source.Grants["activations"])...) {
 			if truth(activation["perWeapon"]) && text(activation["id"]) != "" {
-				declared = append(declared, weaponActivations(activation, grantOwner(source.Source), active, decisions, records, armor)...)
+				declared = append(declared, weaponActivations(activation, grantOwner(source.Source), decisions, records, armor)...)
 			} else {
 				declared = append(declared, activation)
 			}
@@ -220,7 +190,7 @@ func activeGrantModifiers(
 				key = weaponActivationKey(key, text(activation["itemId"]))
 				available = available && text(activation["itemId"]) != ""
 			}
-			enabled := truth(active[key]) && available
+			enabled := active[key] && available
 			activations = append(activations, character.Activation{
 				Key: key, ID: id, Name: firstText(activation["name"], id),
 				Source: source.Source, Resource: grantActivationResource(source.Source, activation["resource"]),
@@ -281,7 +251,7 @@ func weaponActivationBase(key string) string {
 // its modifiers match, and for the weapon it is on for while that is carried.
 // The toggles exclude each other, so turning on another weapon ends the first.
 // Without such a weapon one unavailable toggle keeps the feature listed.
-func weaponActivations(activation Object, owner string, active, decisions Object, records Records, armor armorState) []Object {
+func weaponActivations(activation Object, owner string, decisions *Decisions, records Records, armor armorState) []Object {
 	key := owner + ":" + text(activation["id"])
 	offer := func(itemID, name string) Object {
 		toggle := cloneObject(activation)
@@ -295,10 +265,10 @@ func weaponActivations(activation Object, owner string, active, decisions Object
 		return toggle
 	}
 	result := []Object{}
-	for _, item := range objects(decisions["inventory"]) {
-		id, location := text(item["id"]), firstText(item["location"], "pack")
+	for _, item := range decisions.Inventory {
+		id, location := item.ID, firstText(item.Location, "pack")
 		held := location == "equipped" || location == "ready"
-		if id == "" || location == "stored" || !held && !truth(active[weaponActivationKey(key, id)]) {
+		if id == "" || location == "stored" || !held && !decisions.ActiveFeatures[weaponActivationKey(key, id)] {
 			continue
 		}
 		record := inventoryRecord(item, records, "weapon")
@@ -307,7 +277,7 @@ func weaponActivations(activation Object, owner string, active, decisions Object
 		}) {
 			continue
 		}
-		result = append(result, offer(id, firstText(item["name"], record["name"], id)))
+		result = append(result, offer(id, firstText(item.Name, record["name"], id)))
 	}
 	if len(result) == 0 {
 		result = append(result, offer("", ""))
@@ -377,20 +347,20 @@ func applyMovement(sheet *character.Calculation) {
 }
 
 func applyGenericGrants(
-	decisions Object,
+	decisions *Decisions,
 	sheet *character.Calculation,
 	species Object,
 	sources []grantSource,
 	modifiers []activeModifier,
 ) {
-	languages := unique(append(grantValues(sources, "languages"), stringsOf(decisions["languageProficiencies"])...))
+	languages := unique(append(grantValues(sources, "languages"), decisions.LanguageProficiencies...))
 	sheet.Proficiencies.Languages = languages
 	sheet.Languages = append([]string{}, languages...)
 
 	resistances := append(append([]string{}, sheet.Resistances...), grantValues(sources, "resistances")...)
-	resistances = append(resistances, stringsOf(decisions["damageResistances"])...)
+	resistances = append(resistances, decisions.DamageResistances...)
 	conditionImmunities := append(grantValues(sources, "conditionImmunities"),
-		stringsOf(decisions["conditionImmunities"])...)
+		decisions.ConditionImmunities...)
 	damageImmunities := grantValues(sources, "damageImmunities")
 	for _, modifier := range modifiers {
 		switch modifier.target() {

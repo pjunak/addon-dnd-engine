@@ -73,6 +73,33 @@ func recordCatalog(records Records, kind string) []Object {
 	return recordList(records, kind)
 }
 
+// classFeatures lends the feature records of a class, and without an
+// evaluation's cache every feature record.
+func classFeatures(records Records, classID string) []Object {
+	if cached, ok := records.(interface{ classFeatures(string) []Object }); ok {
+		return cached.classFeatures(classID)
+	}
+	return recordCatalog(records, "feature")
+}
+
+// acquiredFeatures lists the features a class and its subclass have granted by
+// a level. Option features, which have a category, are only acquired when a
+// choice picks them.
+func acquiredFeatures(classID string, level int, subclassID string, records Records) []Object {
+	features := classFeatures(records, classID)
+	result := make([]Object, 0, len(features))
+	for _, feature := range features {
+		if text(feature["classId"]) != classID || text(feature["category"]) != "" || integer(feature["level"], 0) > level {
+			continue
+		}
+		if owner := text(feature["subclassId"]); owner != "" && owner != subclassID {
+			continue
+		}
+		result = append(result, feature)
+	}
+	return result
+}
+
 func object(value any) Object {
 	switch current := value.(type) {
 	case Object:

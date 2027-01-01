@@ -102,7 +102,7 @@ func containsFold(values []string, wanted string) bool {
 // their own (Divine Order, Hunter's Prey, Wild Shape forms), so the play sheet
 // shows what was chosen. Chosen option features are already features. A pick
 // of another record kind is retained as evidence for offline reading.
-func characterSelections(decisions Object, plan character.Plan, guidance character.Guidance, records Records) []character.Selection {
+func characterSelections(decisions *Decisions, plan character.Plan, guidance character.Guidance, records Records) []character.Selection {
 	rows := []character.Selection{}
 	for _, choice := range plan.ClassChoices {
 		if choice.Kind != character.ChoiceEnumerated || choice.FromCategory != "" {

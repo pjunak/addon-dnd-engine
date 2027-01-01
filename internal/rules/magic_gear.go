@@ -381,9 +381,3 @@ func validateCharacterItemForm(item character.Item, records Records, result *cha
 		addCharacterIssue(result, "item-bonus:"+item.ID, "inventory", engineText("{0} does not offer that bonus; choose one of its options.", name), character.SeverityBlocker, item.Reference)
 	}
 }
-
-// inventorySource names an inventory entry as the source of its own bonus.
-func inventorySource(item Object) character.Source {
-	return character.Source{Type: character.SourceItem, ID: text(item["id"]), Name: text(item["name"]),
-		Ref: &character.Reference{Kind: text(item["kind"]), ID: text(item["ref"])}}
-}

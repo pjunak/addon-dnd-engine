@@ -11,7 +11,7 @@ import (
 
 // SpellOptions describes available controls without changing the authored sheet.
 // Hydration's existing shape stays stable for consumers that only need stats.
-func SpellOptions(decisions Object, sheet *character.Calculation, records Records, profile Ruleset) character.SpellOptions {
+func SpellOptions(decisions *Decisions, sheet *character.Calculation, records Records, profile Ruleset) character.SpellOptions {
 	casting := sheet.Spellcasting
 	options := character.SpellOptions{
 		Classes: []character.CasterOptions{}, PendingChoices: []character.SpellChoiceOptions{}, Granted: []character.SpellGrantOptions{},
@@ -35,7 +35,7 @@ func SpellOptions(decisions Object, sheet *character.Calculation, records Record
 			if caster.Prepares == "spellbook" && classSpellEligible(spell, caster) && integer(spell["level"], 0) > 0 {
 				costs[ref] = ScrollCopyCost(number(spell["level"], 0), profile)
 			}
-			if contains(stringsOf(object(decisions["preparedSpells"])[caster.ClassID]), ref) || contains(stringsOf(object(decisions["cantrips"])[caster.ClassID]), ref) {
+			if contains(decisions.PreparedSpells[caster.ClassID], ref) || contains(decisions.Cantrips[caster.ClassID], ref) {
 				castSlots[ref] = spellSlotKeys(decisions, sheet, records, ref, integer(spell["level"], 0))
 			}
 		}
@@ -127,7 +127,7 @@ func grantSpellEligible(spell Object, choice character.SpellChoice) bool {
 	return eligible
 }
 
-func selectGrantSpell(decisions Object, sheet *character.Calculation, command character.PlayCommand, records Records) error {
+func selectGrantSpell(decisions *Decisions, sheet *character.Calculation, command character.PlayCommand, records Records) error {
 	var choice *character.SpellChoice
 	for index := range sheet.Spellcasting.PendingChoices {
 		if sheet.Spellcasting.PendingChoices[index].Key == command.Key {
@@ -159,11 +159,11 @@ func selectGrantSpell(decisions Object, sheet *character.Calculation, command ch
 		}
 		current = filtered
 	}
-	playMap(decisions, "grantChoices")[command.Key] = anyStrings(current)
+	put(&decisions.GrantChoices, command.Key, current)
 	return nil
 }
 
-func selectCastingAbility(decisions Object, sheet *character.Calculation, command character.PlayCommand) error {
+func selectCastingAbility(decisions *Decisions, sheet *character.Calculation, command character.PlayCommand) error {
 	for _, choice := range sheet.Spellcasting.CastingAbilityChoices {
 		if choice.Key != command.Key {
 			continue
@@ -171,7 +171,7 @@ func selectCastingAbility(decisions Object, sheet *character.Calculation, comman
 		if !contains(choice.Options, command.Ability) {
 			return refuse("Choose an available spellcasting ability.")
 		}
-		playMap(decisions, "grantCastingAbilities")[command.Key] = command.Ability
+		put(&decisions.GrantCastingAbilities, command.Key, command.Ability)
 		return nil
 	}
 	return refuse("This spellcasting ability choice is no longer available.")
@@ -187,7 +187,7 @@ func spellGrantKey(grant character.SpellGrant) string {
 	return key
 }
 
-func castGrantedSpell(decisions Object, sheet *character.Calculation, command character.PlayCommand, records Records) error {
+func castGrantedSpell(decisions *Decisions, sheet *character.Calculation, command character.PlayCommand, records Records) error {
 	for _, grant := range sheet.Spellcasting.Granted {
 		if spellGrantKey(grant) != command.Key {
 			continue
@@ -261,7 +261,7 @@ func itemCastingAbilityPending(grant character.SpellGrant, spellcasting characte
 	return false
 }
 
-func spellSlotKeys(decisions Object, sheet *character.Calculation, records Records, ref string, level int) []string {
+func spellSlotKeys(decisions *Decisions, sheet *character.Calculation, records Records, ref string, level int) []string {
 	if level == 0 {
 		return []string{""}
 	}
@@ -300,7 +300,7 @@ func spellSlotKeys(decisions Object, sheet *character.Calculation, records Recor
 	return unique(result)
 }
 
-func spendSpellSlot(decisions Object, sheet *character.Calculation, records Records, ref string, level int, slot string) error {
+func spendSpellSlot(decisions *Decisions, sheet *character.Calculation, records Records, ref string, level int, slot string) error {
 	if !contains(spellSlotKeys(decisions, sheet, records, ref, level), slot) {
 		return refuse("Choose an eligible spell slot of this spell's level or higher.")
 	}
@@ -310,20 +310,20 @@ func spendSpellSlot(decisions Object, sheet *character.Calculation, records Reco
 	return spendResource(decisions, findPlayResource(sheet, slot))
 }
 
-func canCastRitual(decisions Object, caster *character.Caster, spell Object) bool {
+func canCastRitual(decisions *Decisions, caster *character.Caster, spell Object) bool {
 	if caster == nil || spell == nil || !caster.Ritual || !truth(spell["ritual"]) {
 		return false
 	}
-	key := "preparedSpells"
+	known := decisions.PreparedSpells
 	if caster.Prepares == "spellbook" {
-		key = "spellbook"
+		known = decisions.Spellbook
 	}
-	return contains(stringsOf(object(decisions[key])[caster.ClassID]), text(spell["id"]))
+	return contains(known[caster.ClassID], text(spell["id"]))
 }
 
-func copyPlaySpell(decisions Object, sheet *character.Calculation, command character.PlayCommand, records Records, profile Ruleset) error {
+func copyPlaySpell(decisions *Decisions, sheet *character.Calculation, command character.PlayCommand, records Records, profile Ruleset) error {
 	classID, ref, scrollID := command.ClassID, command.Ref, command.ScrollID
-	if contains(stringsOf(object(decisions["spellbook"])[classID]), ref) {
+	if contains(decisions.Spellbook[classID], ref) {
 		return refuse("This spell is already in the spellbook.")
 	}
 	spell := recordByID(records, "spell", ref)
@@ -331,19 +331,18 @@ func copyPlaySpell(decisions Object, sheet *character.Calculation, command chara
 		return refuse("Choose a spell to copy.")
 	}
 	cost := ScrollCopyCost(number(spell["level"], 0), profile)
-	currency := playMap(decisions, "currency")
-	if number(currency["gp"], 0) < cost {
+	if decisions.Currency["gp"] < cost {
 		return refuse("Copying this spell requires {0} GP.", cost)
 	}
 	if scrollID != "" {
 		found := false
-		for _, item := range objects(decisions["inventory"]) {
-			if text(item["id"]) != scrollID {
+		for _, item := range decisions.Inventory {
+			if item.ID != scrollID {
 				continue
 			}
 			// Only an explicit link counts: item names are free text, in any
 			// language, and one spell's name can be part of another's.
-			if text(item["spellRef"]) != ref || integer(item["qty"], 0) < 1 {
+			if item.SpellRef != ref || item.Qty < 1 {
 				return refuse("Choose a remaining scroll for this spell.")
 			}
 			found = true
@@ -356,27 +355,26 @@ func copyPlaySpell(decisions Object, sheet *character.Calculation, command chara
 	if err := selectPlaySpell(decisions, sheet, classID, ref, character.ListSpellbook, true, records); err != nil {
 		return err
 	}
-	currency["gp"] = number(currency["gp"], 0) - cost
+	put(&decisions.Currency, "gp", decisions.Currency["gp"]-cost)
 	if scrollID != "" {
-		inventory := []any{}
-		for _, item := range objects(decisions["inventory"]) {
-			if text(item["id"]) == scrollID {
-				item["qty"] = integer(item["qty"], 0) - 1
-				if integer(item["qty"], 0) == 0 {
+		inventory := []inventoryEntry{}
+		for _, item := range decisions.Inventory {
+			if item.ID == scrollID {
+				if item.Qty--; item.Qty == 0 {
 					continue
 				}
 			}
 			inventory = append(inventory, item)
 		}
-		decisions["inventory"] = inventory
+		decisions.Inventory = inventory
 	}
 	return nil
 }
 
-func swapPlaySpell(decisions Object, sheet *character.Calculation, command character.PlayCommand, records Records) error {
+func swapPlaySpell(decisions *Decisions, sheet *character.Calculation, command character.PlayCommand, records Records) error {
 	classID, previous, next := command.ClassID, command.Out, command.Ref
 	caster := playCaster(sheet, classID)
-	selected := stringsOf(object(decisions["preparedSpells"])[classID])
+	selected := decisions.PreparedSpells[classID]
 	if caster == nil || caster.Prepares == "spellbook" || !contains(selected, previous) || contains(selected, next) {
 		return refuse("Choose a known spell to replace and a different eligible spell.")
 	}
@@ -386,6 +384,6 @@ func swapPlaySpell(decisions Object, sheet *character.Calculation, command chara
 	if err := selectPlaySpell(decisions, sheet, classID, next, character.ListPrepared, true, records); err != nil {
 		return err
 	}
-	decisions["spellSwaps"] = append(values(decisions["spellSwaps"]), Object{"level": sheet.TotalLevel, "classLevel": caster.Level, "classId": classID, "out": previous, "in": next})
+	decisions.SpellSwaps = append(decisions.SpellSwaps, character.SpellSwap{Level: sheet.TotalLevel, ClassLevel: caster.Level, ClassID: classID, Out: previous, In: next})
 	return nil
 }

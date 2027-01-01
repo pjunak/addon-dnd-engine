@@ -34,11 +34,7 @@ func optionChoiceSources(classID string, classLevel int, subclassID string, reco
 		result = append(result, optionChoiceSource{object(subclass["grants"]), character.Source{Type: character.SourceSubclass, ID: subclassID},
 			integer(subclass["subclassLevel"], classSubclassLevel(class))})
 	}
-	for _, feature := range recordCatalog(records, "feature") {
-		if text(feature["classId"]) != classID || text(feature["category"]) != "" || integer(feature["level"], 0) > classLevel ||
-			text(feature["subclassId"]) != "" && text(feature["subclassId"]) != subclassID {
-			continue
-		}
+	for _, feature := range acquiredFeatures(classID, classLevel, subclassID, records) {
 		result = append(result, optionChoiceSource{object(feature["grants"]), character.Source{Type: character.SourceFeature, ID: text(feature["id"])}, max(1, integer(feature["level"], 1))})
 	}
 	return result
@@ -61,7 +57,7 @@ func choiceCountAt(choice Object, classLevel int) int {
 
 // chosenOptions lists the option features a class has selected at its current
 // level, in choice and slot order.
-func chosenOptions(classID string, classLevel int, subclassID string, selections Object, records Records) []chosenOption {
+func chosenOptions(classID string, classLevel int, subclassID string, selections map[string]string, records Records) []chosenOption {
 	result := []chosenOption{}
 	index := map[string]int{}
 	for _, candidate := range optionChoiceSources(classID, classLevel, subclassID, records) {
@@ -73,7 +69,7 @@ func chosenOptions(classID string, classLevel int, subclassID string, selections
 			}
 			count := choiceCountAt(choice, classLevel)
 			for slot := 0; slot < count; slot++ {
-				id := text(selections[choiceIDForSlot(text(choice["id"]), slot, count)])
+				id := selections[choiceIDForSlot(text(choice["id"]), slot, count)]
 				feature := recordView(records, "feature", id)
 				if feature == nil || text(feature["category"]) != category {
 					continue

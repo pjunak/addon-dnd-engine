@@ -6,7 +6,8 @@ import (
 )
 
 // ApplyCharacterPlay applies one play command. It is the only dispatcher of
-// play operations.
+// play operations. A refused command returns the character as it was, without
+// the Builder's filtered options.
 func ApplyCharacterPlay(input character.Inputs, command character.PlayCommand, records Records, profile Ruleset) (character.Result, error) {
 	// Play commands resolve records by ID only, like evaluation, and share one
 	// decode cache across the evaluations of this command.
@@ -63,14 +64,14 @@ func ApplyCharacterPlay(input character.Inputs, command character.PlayCommand, r
 				recoverConditions(next, records, profile)
 			}
 			return nil
-		}, func(decisions Object, sheet *character.Calculation) error {
+		}, func(decisions *Decisions, sheet *character.Calculation) error {
 			applyRest(decisions, sheet, command.Rest)
 			return nil
 		})
 	case character.PlayToggleFeature:
 		return playDecisions(input, records, profile, func(next *character.Inputs, current character.Result) error {
 			return spendActivationResource(next, current.Sheet.Calculation, command)
-		}, func(decisions Object, sheet *character.Calculation) error {
+		}, func(decisions *Decisions, sheet *character.Calculation) error {
 			return toggleFeature(decisions, sheet, command)
 		})
 	case character.PlaySelectSpell:
@@ -79,25 +80,25 @@ func ApplyCharacterPlay(input character.Inputs, command character.PlayCommand, r
 				return prepareSpell(next, current.Sheet.Calculation, command, records)
 			})
 		}
-		return playDecisions(input, records, profile, nil, func(decisions Object, sheet *character.Calculation) error {
+		return playDecisions(input, records, profile, nil, func(decisions *Decisions, sheet *character.Calculation) error {
 			return selectPlaySpell(decisions, sheet, command.ClassID, command.Ref, command.Selection, command.Selected, records)
 		})
 	case character.PlayCastSpell:
-		return playCast(input, records, profile, castRef(command.Ref), func(decisions Object, sheet *character.Calculation) error {
+		return playCast(input, records, profile, castRef(command.Ref), func(decisions *Decisions, sheet *character.Calculation) error {
 			return castPlaySpell(decisions, sheet, command, records)
 		})
 	case character.PlaySelectGrantSpell:
-		return playDecisions(input, records, profile, nil, func(decisions Object, sheet *character.Calculation) error {
+		return playDecisions(input, records, profile, nil, func(decisions *Decisions, sheet *character.Calculation) error {
 			return selectGrantSpell(decisions, sheet, command, records)
 		})
 	case character.PlaySelectCastingAbility:
-		return playDecisions(input, records, profile, nil, func(decisions Object, sheet *character.Calculation) error {
+		return playDecisions(input, records, profile, nil, func(decisions *Decisions, sheet *character.Calculation) error {
 			return selectCastingAbility(decisions, sheet, command)
 		})
 	case character.PlayCastGrantedSpell:
 		return playCastGranted(input, records, profile, command)
 	case character.PlayCastRitual:
-		return playCast(input, records, profile, castRef(command.Ref), func(decisions Object, sheet *character.Calculation) error {
+		return playCast(input, records, profile, castRef(command.Ref), func(decisions *Decisions, sheet *character.Calculation) error {
 			if !canCastRitual(decisions, playCaster(sheet, command.ClassID), recordByID(records, "spell", command.Ref)) {
 				return refuse("This class cannot cast this spell as a ritual.")
 			}
@@ -111,7 +112,7 @@ func ApplyCharacterPlay(input character.Inputs, command character.PlayCommand, r
 				return refuse("No recorded level-up spell replacements remain for this class.")
 			}
 			return nil
-		}, func(decisions Object, sheet *character.Calculation) error {
+		}, func(decisions *Decisions, sheet *character.Calculation) error {
 			return swapPlaySpell(decisions, sheet, command, records)
 		})
 	}
@@ -121,7 +122,7 @@ func ApplyCharacterPlay(input character.Inputs, command character.PlayCommand, r
 // playReady evaluates the character and refuses play while choices block it.
 // It returns the evaluation and a detached copy of its inputs to change.
 func readyForPlay(input character.Inputs, records Records, profile Ruleset) (character.Result, character.Inputs, error) {
-	current := EvaluateCharacter(input, records, profile)
+	current := evaluateCharacter(input, records, profile, beforePlay)
 	if !current.Ready {
 		return current, input, refuse("Resolve the character's blocking choices before applying play changes.")
 	}
@@ -132,7 +133,7 @@ func readyForPlay(input character.Inputs, records Records, profile Ruleset) (cha
 // other play commands it needs no finished character, only a legal one: hit
 // points and prepared spells are also set while a character is being built.
 func editPlay(input character.Inputs, records Records, profile Ruleset, change func(*character.Inputs, character.Result) error) (character.Result, error) {
-	current := EvaluateCharacter(input, records, profile)
+	current := evaluateCharacter(input, records, profile, beforePlay)
 	if !current.Guidance.CanSave {
 		return current, refuse("Repair the character's build before applying play changes.")
 	}
@@ -148,11 +149,11 @@ func prepareSpell(input *character.Inputs, sheet *character.Calculation, command
 	if sheet == nil {
 		sheet = &character.Calculation{}
 	}
-	lists := Object{"spellbook": toObject(input.Build.Spells.Spellbook), "preparedSpells": toObject(input.Play.PreparedSpells)}
+	lists := &Decisions{Spellbook: input.Build.Spells.Spellbook, PreparedSpells: input.Play.PreparedSpells}
 	if err := selectPlaySpell(lists, sheet, command.ClassID, command.Ref, command.Selection, command.Selected, records); err != nil {
 		return err
 	}
-	decodeInto(lists["preparedSpells"], &input.Play.PreparedSpells)
+	input.Play.PreparedSpells = lists.PreparedSpells
 	return nil
 }
 
@@ -174,7 +175,7 @@ func playInputs(input character.Inputs, records Records, profile Ruleset, change
 func playDecisions(
 	input character.Inputs, records Records, profile Ruleset,
 	before func(*character.Inputs, character.Result) error,
-	change func(Object, *character.Calculation) error,
+	change func(*Decisions, *character.Calculation) error,
 ) (character.Result, error) {
 	current, next, err := readyForPlay(input, records, profile)
 	if err != nil {
@@ -189,7 +190,7 @@ func playDecisions(
 func decisionsPlay(
 	input *character.Inputs, current character.Result, records Records, profile Ruleset,
 	before func(*character.Inputs, character.Result) error,
-	change func(Object, *character.Calculation) error,
+	change func(*Decisions, *character.Calculation) error,
 ) error {
 	if before != nil {
 		if err := before(input, current); err != nil {
@@ -198,7 +199,7 @@ func decisionsPlay(
 	}
 	sheet := current.Sheet.Calculation
 	decisions := characterDecisions(*input, records, profile, &current)
-	decisions["resourceUses"] = characterRemainingResources(*input, sheet)
+	decisions.ResourceUses = characterRemainingResources(*input, sheet)
 	next := NormalizeBuilderDecisions(decisions, records, profile)
 	if err := change(next, sheet); err != nil {
 		return err
@@ -209,39 +210,38 @@ func decisionsPlay(
 
 // writePlayDecisions copies the play state a decision change edits back to
 // the inputs. Resolved feats are computation output and are not written.
-func writePlayDecisions(input *character.Inputs, next Object, sheet *character.Calculation) {
-	input.Play.HP = integer(next["hp"], input.Play.HP)
-	input.Play.TemporaryHP = integer(next["tempHp"], input.Play.TemporaryHP)
-	decodeInto(next["currency"], &input.Play.Currency)
+func writePlayDecisions(input *character.Inputs, next *Decisions, sheet *character.Calculation) {
+	input.Play.HP, input.Play.TemporaryHP = next.HP, next.TempHP
+	input.Play.Currency = next.Currency
 	for _, resource := range sheet.Resources {
 		if input.Play.ResourceUses == nil {
 			input.Play.ResourceUses = map[string]int{}
 		}
-		input.Play.ResourceUses[resource.Key] = resource.Max - integer(object(next["resourceUses"])[resource.Key], resource.Max)
+		remaining, limited := next.ResourceUses[resource.Key]
+		if !limited {
+			remaining = resource.Max
+		}
+		input.Play.ResourceUses[resource.Key] = resource.Max - remaining
 	}
-	decodeInto(next["activeFeatures"], &input.Play.ActiveFeatures)
-	decodeInto(next["preparedSpells"], &input.Play.PreparedSpells)
-	decodeInto(next["cantrips"], &input.Build.Spells.Cantrips)
-	decodeInto(next["spellbook"], &input.Build.Spells.Spellbook)
-	decodeInto(next["grantChoices"], &input.Build.Spells.GrantChoices)
-	decodeInto(next["grantCastingAbilities"], &input.Build.Spells.CastingAbilities)
+	input.Play.ActiveFeatures = next.ActiveFeatures
+	input.Play.PreparedSpells = next.PreparedSpells
+	input.Build.Spells.Cantrips = next.Cantrips
+	input.Build.Spells.Spellbook = next.Spellbook
+	input.Build.Spells.GrantChoices = next.GrantChoices
+	input.Build.Spells.CastingAbilities = next.GrantCastingAbilities
 	previousSwaps := len(input.Build.Spells.Swaps)
-	decodeInto(next["spellSwaps"], &input.Build.Spells.Swaps)
+	input.Build.Spells.Swaps = next.SpellSwaps
 	for index := previousSwaps; index < len(input.Build.Spells.Swaps); index++ {
 		input.Build.Spells.Swaps[index].Origin = "recorded"
 	}
-	items := map[string]Object{}
-	for _, item := range objects(next["inventory"]) {
-		items[text(item["id"])] = item
+	quantities := map[string]int{}
+	for _, item := range next.Inventory {
+		quantities[item.ID] = item.Qty
 	}
 	for index := range input.Play.Inventory {
 		item := &input.Play.Inventory[index]
 		before := item.Quantity
-		if next, ok := items[item.ID]; ok {
-			item.Quantity = integer(next["qty"], item.Quantity)
-		} else {
-			item.Quantity = 0
-		}
+		item.Quantity = quantities[item.ID]
 		if before > 0 && item.Quantity == 0 {
 			clearCharacterItemState(input, item.ID)
 		}
@@ -250,7 +250,7 @@ func writePlayDecisions(input *character.Inputs, next Object, sheet *character.C
 
 // playCast casts a spell through the decisions and, when the spell needs
 // Concentration, starts concentrating on it. spell names the cast spell.
-func playCast(input character.Inputs, records Records, profile Ruleset, spell func(*character.Calculation) string, cast func(Object, *character.Calculation) error) (character.Result, error) {
+func playCast(input character.Inputs, records Records, profile Ruleset, spell func(*character.Calculation) string, cast func(*Decisions, *character.Calculation) error) (character.Result, error) {
 	current, next, err := readyForPlay(input, records, profile)
 	if err != nil {
 		return current, err
@@ -278,7 +278,7 @@ func playCastGranted(input character.Inputs, records Records, profile Ruleset, c
 		}
 		return ""
 	}
-	return playCast(input, records, profile, granted, func(decisions Object, sheet *character.Calculation) error {
+	return playCast(input, records, profile, granted, func(decisions *Decisions, sheet *character.Calculation) error {
 		return castGrantedSpell(decisions, sheet, command, records)
 	})
 }
@@ -307,7 +307,7 @@ func copySpell(input character.Inputs, records Records, profile Ruleset, command
 			return current, refuse("Choose an owned scroll explicitly associated with this spell.")
 		}
 	}
-	err = decisionsPlay(&next, current, records, profile, nil, func(decisions Object, sheet *character.Calculation) error {
+	err = decisionsPlay(&next, current, records, profile, nil, func(decisions *Decisions, sheet *character.Calculation) error {
 		return copyPlaySpell(decisions, sheet, command, records, profile)
 	})
 	if err != nil {
@@ -385,7 +385,7 @@ func spendActivationResource(input *character.Inputs, sheet *character.Calculati
 	return nil
 }
 
-func toggleFeature(decisions Object, sheet *character.Calculation, command character.PlayCommand) error {
+func toggleFeature(decisions *Decisions, sheet *character.Calculation, command character.PlayCommand) error {
 	var selected *character.Activation
 	for index := range sheet.Activations {
 		if sheet.Activations[index].Key == command.Key {
@@ -396,7 +396,7 @@ func toggleFeature(decisions Object, sheet *character.Calculation, command chara
 	if selected == nil || command.Enabled && !selected.Available {
 		return refuse("This feature is unavailable with the current equipment.")
 	}
-	active := playMap(decisions, "activeFeatures")
+	active := decisions.ActiveFeatures
 	delete(active, command.Key)
 	if command.Enabled {
 		if group := selected.ExclusiveGroup; group != nil && *group != "" {
@@ -415,18 +415,9 @@ func toggleFeature(decisions Object, sheet *character.Calculation, command chara
 				}
 			}
 		}
-		active[command.Key] = true
+		put(&decisions.ActiveFeatures, command.Key, true)
 	}
 	return nil
-}
-
-func playMap(decisions Object, key string) Object {
-	value := object(decisions[key])
-	if value == nil {
-		value = Object{}
-		decisions[key] = value
-	}
-	return value
 }
 
 func findPlayResource(sheet *character.Calculation, key string) *character.Resource {
@@ -438,25 +429,28 @@ func findPlayResource(sheet *character.Calculation, key string) *character.Resou
 	return nil
 }
 
-func remainingResource(decisions Object, resource *character.Resource) int {
+func remainingResource(decisions *Decisions, resource *character.Resource) int {
 	maximum := max(0, resource.Max)
-	return min(maximum, max(0, integer(object(decisions["resourceUses"])[resource.Key], maximum)))
+	remaining, limited := decisions.ResourceUses[resource.Key]
+	if !limited {
+		return maximum
+	}
+	return min(maximum, max(0, remaining))
 }
 
-func spendResource(decisions Object, resource *character.Resource) error {
+func spendResource(decisions *Decisions, resource *character.Resource) error {
 	return spendResourceUses(decisions, resource, 1)
 }
 
-func spendResourceUses(decisions Object, resource *character.Resource, cost int) error {
+func spendResourceUses(decisions *Decisions, resource *character.Resource, cost int) error {
 	if resource == nil || remainingResource(decisions, resource) < cost {
 		return refuse("No uses remain for this resource.")
 	}
-	playMap(decisions, "resourceUses")[resource.Key] = remainingResource(decisions, resource) - cost
+	put(&decisions.ResourceUses, resource.Key, remainingResource(decisions, resource)-cost)
 	return nil
 }
 
-func applyRest(decisions Object, sheet *character.Calculation, rest character.RestKind) {
-	uses := playMap(decisions, "resourceUses")
+func applyRest(decisions *Decisions, sheet *character.Calculation, rest character.RestKind) {
 	// Older profiles recover half the total level across all hit-die pools,
 	// rather than granting that allowance separately to every multiclass die.
 	hitDiceBudget := max(1, sheet.TotalLevel/2)
@@ -488,15 +482,14 @@ func applyRest(decisions Object, sheet *character.Calculation, rest character.Re
 			}
 		}
 		if current >= maximum {
-			delete(uses, resource.Key)
+			delete(decisions.ResourceUses, resource.Key)
 		} else {
-			uses[resource.Key] = current
+			put(&decisions.ResourceUses, resource.Key, current)
 		}
 	}
 	if rest == character.RestLong {
-		decisions["hp"] = max(0, sheet.Derived.MaxHP)
-		decisions["tempHp"] = 0
-		decisions["activeFeatures"] = Object{}
+		decisions.HP, decisions.TempHP = max(0, sheet.Derived.MaxHP), 0
+		decisions.ActiveFeatures = map[string]bool{}
 	}
 }
 
@@ -509,9 +502,9 @@ func playCaster(sheet *character.Calculation, classID string) *character.Caster 
 	return nil
 }
 
-func selectPlaySpell(decisions Object, sheet *character.Calculation, classID, ref string, selection character.SpellList, selected bool, records Records) error {
-	lists := playMap(decisions, string(selection))
-	current := unique(stringsOf(lists[classID]))
+func selectPlaySpell(decisions *Decisions, sheet *character.Calculation, classID, ref string, selection character.SpellList, selected bool, records Records) error {
+	lists := decisions.spellList(selection)
+	current := unique((*lists)[classID])
 	// Removing an obsolete reference must remain possible after a provider update.
 	if !selected {
 		filtered := make([]string, 0)
@@ -520,7 +513,7 @@ func selectPlaySpell(decisions Object, sheet *character.Calculation, classID, re
 				filtered = append(filtered, item)
 			}
 		}
-		lists[classID] = anyStrings(filtered)
+		put(lists, classID, filtered)
 		if selection == character.ListSpellbook {
 			return selectPlaySpell(decisions, sheet, classID, ref, character.ListPrepared, false, records)
 		}
@@ -548,7 +541,7 @@ func selectPlaySpell(decisions Object, sheet *character.Calculation, classID, re
 		// Books can contain copied spells beyond level-up additions.
 		limit = 5000
 	}
-	if selection == character.ListPrepared && caster.Prepares == "spellbook" && !contains(stringsOf(object(decisions["spellbook"])[classID]), ref) {
+	if selection == character.ListPrepared && caster.Prepares == "spellbook" && !contains(decisions.Spellbook[classID], ref) {
 		return refuse("Learn this spell in the spellbook before preparing it.")
 	}
 	if contains(current, ref) {
@@ -557,11 +550,11 @@ func selectPlaySpell(decisions Object, sheet *character.Calculation, classID, re
 	if len(current) >= limit {
 		return refuse("The class selection limit has been reached ({0}).", limit)
 	}
-	lists[classID] = anyStrings(append(current, ref))
+	put(lists, classID, append(current, ref))
 	return nil
 }
 
-func castPlaySpell(decisions Object, sheet *character.Calculation, command character.PlayCommand, records Records) error {
+func castPlaySpell(decisions *Decisions, sheet *character.Calculation, command character.PlayCommand, records Records) error {
 	spell, caster := recordByID(records, "spell", command.Ref), playCaster(sheet, command.ClassID)
 	if spell == nil || caster == nil {
 		return refuse("Choose a spellcasting class and a known spell.")
@@ -571,7 +564,7 @@ func castPlaySpell(decisions Object, sheet *character.Calculation, command chara
 	if level == 0 {
 		selection = character.ListCantrips
 	}
-	if !contains(stringsOf(object(decisions[string(selection)])[command.ClassID]), command.Ref) {
+	if !contains((*decisions.spellList(selection))[command.ClassID], command.Ref) {
 		return refuse("This spell is not prepared or known by this class.")
 	}
 	if level == 0 {

@@ -3,6 +3,7 @@ package rules
 import (
 	"math"
 	"regexp"
+	"slices"
 
 	"github.com/pjunak/addon-dnd-engine/character"
 )
@@ -44,9 +45,9 @@ type caster struct {
 
 // Hydrate calculates the statistics in a fixed order: each step reads what
 // earlier steps wrote.
-func Hydrate(decisions Object, records Records, ruleset Ruleset) HydrationResult {
+func Hydrate(decisions *Decisions, records Records, ruleset Ruleset) HydrationResult {
 	if decisions == nil {
-		decisions = Object{}
+		decisions = &Decisions{}
 	}
 	warnings, warningTexts := make([]string, 0), []character.Text{}
 	warn := func(message character.Text) {
@@ -75,7 +76,10 @@ func Hydrate(decisions Object, records Records, ruleset Ruleset) HydrationResult
 		totalLevel += current.Level
 	}
 	totalLevel = max(1, totalLevel)
-	pb := integer(decisions["proficiencyBonus"], ruleset.ProficiencyBonus(totalLevel))
+	pb := ruleset.ProficiencyBonus(totalLevel)
+	if decisions.ProficiencyBonus != nil {
+		pb = *decisions.ProficiencyBonus
+	}
 	for _, current := range classes {
 		sheet.Classes = append(sheet.Classes, character.SheetClass{
 			ClassID: current.ID, Name: current.Name, Level: current.Level,
@@ -91,9 +95,9 @@ func Hydrate(decisions Object, records Records, ruleset Ruleset) HydrationResult
 	}
 
 	species, lineage := hydrateSpecies(decisions, records, sheet, warn)
-	background := recordByID(records, "background", text(decisions["background"]))
-	if decisions["background"] != nil && background == nil && records != nil {
-		warn(engineText("Unknown background: {0}", text(decisions["background"])))
+	background := recordByID(records, "background", decisions.Background)
+	if decisions.Background != "" && background == nil && records != nil {
+		warn(engineText("Unknown background: {0}", decisions.Background))
 	}
 	featRecords := selectedFeats(decisions, records)
 	// Feat prerequisites check earlier feats by identity and category.
@@ -101,9 +105,9 @@ func Hydrate(decisions Object, records Records, ruleset Ruleset) HydrationResult
 		sheet.FeatIdentities = append(sheet.FeatIdentities, character.FeatIdentity{ID: text(feat["id"]), Category: text(feat["category"])})
 	}
 	grantSources := applyChoicePackages(collectGrantSources(
-		classes, species, lineage, background, featRecords, objects(decisions["featAcquisitions"]), objects(decisions["itemGrants"]), records, totalLevel,
-		object(decisions["featureChoices"]),
-	), object(decisions["featureChoices"]))
+		classes, species, lineage, background, decisions.FeatAcquisitions, decisions.ItemGrants, records, totalLevel,
+		decisions.FeatureChoices,
+	), decisions.FeatureChoices)
 	activeModifiers := activeGrantModifiers(decisions, sheet, grantSources, classes, records)
 	sheet.Speed += grantTotal(grantSources, "speedBonus")
 	sheet.Derived.Speed = sheet.Speed
@@ -127,7 +131,7 @@ func Hydrate(decisions Object, records Records, ruleset Ruleset) HydrationResult
 	hydrateSpellGrants(decisions, sheet, classes, featRecords, grantSources, records)
 	hydrateWeaponMastery(decisions, sheet, classes, featRecords, ruleset)
 	hydrateWeaponsAndAttunement(decisions, sheet, classes, records, mods, pb, ruleset, grantSources, activeModifiers, warn)
-	hydrateFeatures(sheet, classes, records, object(decisions["featureChoices"]))
+	hydrateFeatures(sheet, classes, records, decisions.FeatureChoices)
 	hydrateResources(sheet, classes, grantSources, records, ruleset, pb)
 	hydrateCurrencyWorth(decisions, sheet, ruleset)
 	character.FillEmpty(sheet)
@@ -145,15 +149,16 @@ func recordIdentity(record Object) *character.RecordIdentity {
 	return &character.RecordIdentity{ID: text(record["id"]), Name: text(record["name"]), Kind: text(record["kind"]), Book: text(record["book"])}
 }
 
-func hydrateAbilities(decisions Object, sheet *character.Calculation, mods map[string]int, ruleset Ruleset) {
-	base := object(decisions["baseStats"])
-	grants := objects(decisions["abilityGrants"])
+func hydrateAbilities(decisions *Decisions, sheet *character.Calculation, mods map[string]int, ruleset Ruleset) {
 	for _, ability := range Abilities {
-		bonus, capValue := abilityGrantTotal(grants, ability, ruleset)
-		if cap, exists := object(decisions["scoreCaps"])[ability]; exists {
-			capValue = integer(cap, capValue)
+		bonus, capValue := abilityGrantTotal(decisions.AbilityGrants, ability, ruleset)
+		if cap, exists := decisions.ScoreCaps[ability]; exists {
+			capValue = cap
 		}
-		baseScore := integer(base[ability], 10)
+		baseScore, exists := decisions.BaseStats[ability]
+		if !exists {
+			baseScore = 10
+		}
 		score := min(capValue, baseScore+bonus)
 		modifier := AbilityModifier(float64(score))
 		mods[ability] = modifier
@@ -161,10 +166,10 @@ func hydrateAbilities(decisions Object, sheet *character.Calculation, mods map[s
 	}
 }
 
-func resolveClasses(decisions Object, records Records, warn func(character.Text)) []resolvedClass {
+func resolveClasses(decisions *Decisions, records Records, warn func(character.Text)) []resolvedClass {
 	result := make([]resolvedClass, 0)
-	for _, current := range objects(decisions["classes"]) {
-		id := text(current["classId"])
+	for _, current := range decisions.Classes {
+		id := current.ClassID
 		if id == "" {
 			continue
 		}
@@ -177,23 +182,23 @@ func resolveClasses(decisions Object, records Records, warn func(character.Text)
 			name = text(record["name"])
 		}
 		result = append(result, resolvedClass{
-			ID: id, Name: name, Level: max(1, integer(current["level"], 1)),
-			Subclass: text(current["subclass"]), Record: record,
+			ID: id, Name: name, Level: max(1, current.Level),
+			Subclass: current.Subclass, Record: record,
 		})
 	}
 	return result
 }
 
-func hydrateSpecies(decisions Object, records Records, sheet *character.Calculation, warn func(character.Text)) (Object, Object) {
-	selected := text(decisions["species"])
+func hydrateSpecies(decisions *Decisions, records Records, sheet *character.Calculation, warn func(character.Text)) (Object, Object) {
+	selected := decisions.Species
 	species := recordByID(records, "species", selected)
 	if selected != "" && species == nil && records != nil {
 		warn(engineText("Unknown species: {0}", selected))
 	}
 	var lineage Object
-	if species != nil && text(decisions["lineage"]) != "" {
+	if species != nil && decisions.Lineage != "" {
 		for _, candidate := range objects(species["lineages"]) {
-			if text(candidate["id"]) == text(decisions["lineage"]) {
+			if text(candidate["id"]) == decisions.Lineage {
 				lineage = candidate
 				break
 			}
@@ -265,7 +270,7 @@ func hydrateHitPoints(sheet *character.Calculation, classes []resolvedClass, con
 }
 
 func hydrateArmorClass(
-	decisions Object,
+	decisions *Decisions,
 	sheet *character.Calculation,
 	classes []resolvedClass,
 	mods map[string]int,
@@ -278,9 +283,9 @@ func hydrateArmorClass(
 	var bodyArmor, shield Object
 	// worn are the inventory entries of the body armor and shield, whose magic
 	// bonuses add to AC.
-	worn := []Object{}
-	for _, item := range objects(decisions["inventory"]) {
-		if text(item["location"]) != "equipped" {
+	worn := []inventoryEntry{}
+	for _, item := range decisions.Inventory {
+		if item.Location != "equipped" {
 			continue
 		}
 		armor := inventoryRecord(item, records, "armor")
@@ -360,9 +365,9 @@ func hydrateArmorClass(
 	}
 	bonuses, passiveBonus := armorGrantBonuses(sources, armorState{bodyType: text(bodyArmor["armorType"]), shield: shield != nil})
 	for _, item := range worn {
-		if bonus := integer(item["gearBonus"], 0); bonus != 0 {
-			bonuses = append(bonuses, character.ConditionalBonus{Name: firstText(item["name"], item["ref"]), Source: inventorySource(item), Value: bonus, Status: character.BonusApplied})
-			passiveBonus += bonus
+		if item.GearBonus != 0 {
+			bonuses = append(bonuses, character.ConditionalBonus{Name: firstText(item.Name, item.Ref), Source: item.source(), Value: item.GearBonus, Status: character.BonusApplied})
+			passiveBonus += item.GearBonus
 		}
 	}
 	value := best.Value + shieldBonus + speciesBonus + activeBonus + passiveBonus
@@ -390,7 +395,7 @@ func hydrateArmorClass(
 }
 
 func hydrateSaves(
-	decisions Object,
+	decisions *Decisions,
 	sheet *character.Calculation,
 	classes []resolvedClass,
 	mods map[string]int,
@@ -401,10 +406,9 @@ func hydrateSaves(
 	if len(classes) > 0 {
 		first = stringsOf(classes[0].Record["savingThrows"])
 	}
-	manual := object(decisions["saveProf"])
-	granted := append(grantValues(sources, "savingThrows"), stringsOf(decisions["saveProficiencies"])...)
+	granted := append(grantValues(sources, "savingThrows"), decisions.SaveProficiencies...)
 	for _, ability := range Abilities {
-		proficient := contains(first, ability) || contains(granted, ability) || truth(manual[ability])
+		proficient := contains(first, ability) || contains(granted, ability)
 		sheet.Proficiencies.Saves[ability] = proficient
 		bonus, bonuses := grantCheckBonuses(sources, "saveBonuses", ability, proficient, mods, pb)
 		total := mods[ability] + bonus
@@ -416,31 +420,22 @@ func hydrateSaves(
 }
 
 func hydrateSkills(
-	decisions Object,
+	decisions *Decisions,
 	sheet *character.Calculation,
 	background Object,
 	mods map[string]int,
 	pb int,
 	sources []grantSource,
 ) {
-	manual := object(decisions["skillProf"])
-	resolved := stringsOf(decisions["skillProficiencies"])
-	if decisions["skillProficiencies"] == nil {
-		for skill, value := range manual {
-			if truth(value) {
-				resolved = append(resolved, skill)
-			}
-		}
-	}
+	resolved := slices.Clone(decisions.SkillProficiencies)
 	resolved = append(resolved, stringsOf(background["skillProficiencies"])...)
-	resolved = append(resolved, stringsOf(decisions["speciesSkillProficiencies"])...)
 	resolved = append(resolved, grantValues(sources, "skills")...)
 	for index, id := range resolved {
 		resolved[index] = canonicalSkill(id)
 	}
 	expertise := map[string]bool{}
-	for id, selected := range object(decisions["skillExpertise"]) {
-		if truth(selected) {
+	for id, selected := range decisions.SkillExpertise {
+		if selected {
 			expertise[canonicalSkill(id)] = true
 		}
 	}
@@ -449,7 +444,7 @@ func hydrateSkills(
 	}
 	// Keen Mind and Observant grant proficiency, or Expertise when the skill is
 	// already proficient from any other source.
-	for _, id := range stringsOf(decisions["skillUpgrades"]) {
+	for _, id := range decisions.SkillUpgrades {
 		if id = canonicalSkill(id); contains(resolved, id) {
 			expertise[id] = true
 		} else {
@@ -484,7 +479,7 @@ func classProficiencies(record Object, initial bool) Object {
 }
 
 func hydrateProficiencies(
-	decisions Object,
+	decisions *Decisions,
 	sheet *character.Calculation,
 	classes []resolvedClass,
 	background Object,
@@ -492,7 +487,7 @@ func hydrateProficiencies(
 ) {
 	armor := make([]string, 0)
 	tools := make([]string, 0)
-	weapons := append(grantValues(sources, "weapons"), stringsOf(decisions["weaponProficiencies"])...)
+	weapons := append(grantValues(sources, "weapons"), decisions.WeaponProficiencies...)
 	for index, current := range classes {
 		source := classProficiencies(current.Record, index == 0)
 		armor = append(armor, stringsOf(source["armor"])...)
@@ -502,22 +497,20 @@ func hydrateProficiencies(
 	if background["toolProficiencyChoice"] == nil {
 		tools = append(tools, text(background["toolProficiency"]))
 	}
-	tools = append(tools, text(decisions["backgroundToolProficiency"]))
-	tools = append(tools, stringsOf(decisions["toolProficiencies"])...)
-	tools = append(tools, stringsOf(decisions["speciesToolProficiencies"])...)
-	armor = append(armor, stringsOf(decisions["armorProficiencies"])...)
+	tools = append(tools, decisions.ToolProficiencies...)
+	armor = append(armor, decisions.ArmorProficiencies...)
 	armor = append(armor, grantValues(sources, "armor")...)
 	tools = append(tools, grantValues(sources, "tools")...)
 	sheet.Proficiencies.Armor = unique(armor)
 	sheet.Proficiencies.Weapons = unique(weapons)
 	sheet.Proficiencies.Tools = unique(tools)
-	languages := unique(stringsOf(decisions["languageProficiencies"]))
+	languages := unique(decisions.LanguageProficiencies)
 	sheet.Proficiencies.Languages = languages
 	sheet.Languages = append([]string{}, languages...)
 }
 
 func hydrateSpellcasting(
-	decisions Object,
+	decisions *Decisions,
 	sheet *character.Calculation,
 	classes []resolvedClass,
 	feats []Object,
@@ -565,7 +558,7 @@ func hydrateSpellcasting(
 			CantripsKnown:  integer(progression["cantripsKnown"], 0),
 			SpellbookKnown: spellbookKnown, MaxSpellLevel: maxSpellLevel,
 			Pact:          pactSlots,
-			PreparedCount: len(unique(stringsOf(object(decisions["preparedSpells"])[current.ID]))),
+			PreparedCount: len(unique(decisions.PreparedSpells[current.ID])),
 			Preparation:   spellPreparation(casting, recordByID(records, "subclass", current.Subclass)),
 		})
 		casters = append(casters, caster{class: current, casting: casting, progress: progression, pact: pact})
@@ -686,15 +679,14 @@ func hydrateFeatureSaveDCs(sheet *character.Calculation, sources []grantSource, 
 
 // hydrateCurrencyWorth totals the authored coins in the ruleset's worth coin.
 // Coins the ruleset gives no value are left out of the total.
-func hydrateCurrencyWorth(decisions Object, sheet *character.Calculation, ruleset Ruleset) {
+func hydrateCurrencyWorth(decisions *Decisions, sheet *character.Calculation, ruleset Ruleset) {
 	policy := ruleset.Constants.Currency
 	if policy == nil {
 		return
 	}
 	total := 0.0
-	currency := object(decisions["currency"])
-	for _, coin := range sortedKeys(currency) {
-		total += number(currency[coin], 0) * float64(policy.CoinValues[coin])
+	for _, coin := range sortedKeys(decisions.Currency) {
+		total += decisions.Currency[coin] * float64(policy.CoinValues[coin])
 	}
 	sheet.CurrencyWorth = &character.CurrencyWorth{Coin: policy.WorthIn, Value: total / float64(policy.CoinValues[policy.WorthIn])}
 }
@@ -723,7 +715,7 @@ func spellPreparation(casting, subclass Object) *character.Preparation {
 	return nil
 }
 
-func hydrateWeaponMastery(decisions Object, sheet *character.Calculation, classes []resolvedClass, feats []Object, ruleset Ruleset) {
+func hydrateWeaponMastery(decisions *Decisions, sheet *character.Calculation, classes []resolvedClass, feats []Object, ruleset Ruleset) {
 	count := 0
 	if ruleset.Capabilities.WeaponMastery != nil && *ruleset.Capabilities.WeaponMastery {
 		// Each class's Weapon Mastery feature grants its own kinds of weapons.
@@ -734,11 +726,11 @@ func hydrateWeaponMastery(decisions Object, sheet *character.Calculation, classe
 			count += max(0, integer(object(feat["grants"])["weaponMasterySlots"], 0))
 		}
 	}
-	sheet.WeaponMastery = character.WeaponMastery{Slots: count, Chosen: stringsOf(decisions["weaponMasteryChoices"])}
+	sheet.WeaponMastery = character.WeaponMastery{Slots: count, Chosen: decisions.WeaponMasteryChoices}
 }
 
 func hydrateWeaponsAndAttunement(
-	decisions Object,
+	decisions *Decisions,
 	sheet *character.Calculation,
 	classes []resolvedClass,
 	records Records,
@@ -751,7 +743,7 @@ func hydrateWeaponsAndAttunement(
 ) {
 	proficiency := weaponProficiency(classes, sheet.Proficiencies.Weapons)
 	mastery := make(map[string]struct{})
-	for _, id := range stringsOf(decisions["weaponMasteryChoices"]) {
+	for _, id := range decisions.WeaponMasteryChoices {
 		mastery[id] = struct{}{}
 	}
 	weapons := make([]character.Attack, 0)
@@ -792,11 +784,11 @@ func hydrateWeaponsAndAttunement(
 			weapons = append(weapons, row)
 		}
 	}
-	for _, item := range objects(decisions["inventory"]) {
-		if truth(item["attuned"]) {
+	for _, item := range decisions.Inventory {
+		if item.Attuned {
 			attuned++
 		}
-		location := firstText(item["location"], "pack")
+		location := firstText(item.Location, "pack")
 		if location != "equipped" && location != "ready" {
 			continue
 		}
@@ -804,20 +796,20 @@ func hydrateWeaponsAndAttunement(
 		if record == nil {
 			continue
 		}
-		subject := attackSubject{record: record, itemID: text(item["id"])}
-		if text(item["baseRef"]) != "" {
-			subject.item = &attackItem{name: firstText(item["name"], record["name"]), bonus: integer(item["gearBonus"], 0), source: inventorySource(item)}
-			if truth(item["magic"]) {
-				if decl, _ := magicBaseItem(recordByID(records, text(item["kind"]), text(item["ref"]))); decl != nil {
+		subject := attackSubject{record: record, itemID: item.ID}
+		if item.BaseRef != "" {
+			subject.item = &attackItem{name: firstText(item.Name, record["name"]), bonus: item.GearBonus, source: item.source()}
+			if item.Magic {
+				if decl, _ := magicBaseItem(recordByID(records, item.Kind, item.Ref)); decl != nil {
 					subject.record, subject.item.extraDamage = decl.changedWeapon(record), decl.extraDamage
 				}
 			}
 		}
 		attack := attackRow(subject, context)
-		attack.ItemID = text(item["id"])
-		if grip := text(item["handGrip"]); grip != "" {
-			attack.Grip = character.Grip(grip)
-			if grip == "two" && attack.VersatileDamage != nil {
+		attack.ItemID = item.ID
+		if item.HandGrip != "" {
+			attack.Grip = item.HandGrip
+			if item.HandGrip == character.GripTwo && attack.VersatileDamage != nil {
 				attack.Damage = *attack.VersatileDamage
 			}
 		}
@@ -935,14 +927,9 @@ func CasterContribution(kind string, level int, ruleset Ruleset) int {
 	return int(math.Floor(ratio))
 }
 
-func selectedFeats(decisions Object, records Records) []Object {
+func selectedFeats(decisions *Decisions, records Records) []Object {
 	result := make([]Object, 0)
-	for _, value := range values(decisions["feats"]) {
-		id, ok := value.(string)
-		if !ok {
-			current := object(value)
-			id = firstText(current["featId"], current["id"])
-		}
+	for _, id := range decisions.Feats {
 		if record := recordByID(records, "feat", id); record != nil {
 			result = append(result, record)
 		}
@@ -950,13 +937,9 @@ func selectedFeats(decisions Object, records Records) []Object {
 	return result
 }
 
-func initiative(decisions Object, records Records, dexterity, proficiency int) int {
+func initiative(decisions *Decisions, records Records, dexterity, proficiency int) int {
 	result := dexterity
-	for _, value := range values(decisions["feats"]) {
-		id, _ := value.(string)
-		if current := object(value); current != nil {
-			id = firstText(current["featId"], current["id"])
-		}
+	for _, id := range decisions.Feats {
 		feat := recordByID(records, "feat", id)
 		for _, modifier := range objects(feat["modifiers"]) {
 			if text(modifier["target"]) == "initiative" {
@@ -973,21 +956,21 @@ func initiative(decisions Object, records Records, dexterity, proficiency int) i
 
 // inventoryRecord is the weapon or armor record an inventory entry is used as:
 // a magic item's resolved base, else its own record.
-func inventoryRecord(item Object, records Records, kind string) Object {
-	if base := text(item["baseRef"]); base != "" {
-		if text(item["baseKind"]) != kind {
+func inventoryRecord(item inventoryEntry, records Records, kind string) Object {
+	if item.BaseRef != "" {
+		if item.BaseKind != kind {
 			return nil
 		}
-		return recordByID(records, kind, base)
+		return recordByID(records, kind, item.BaseRef)
 	}
-	if declared := text(item["kind"]); kind == "armor" && declared != "" {
-		record := recordByID(records, declared, text(item["ref"]))
+	if kind == "armor" && item.Kind != "" {
+		record := recordByID(records, item.Kind, item.Ref)
 		if contains([]string{"light", "medium", "heavy", "shield"}, text(record["armorType"])) {
 			return record
 		}
 		return nil
 	}
-	return recordByID(records, kind, text(item["ref"]))
+	return recordByID(records, kind, item.Ref)
 }
 
 var (

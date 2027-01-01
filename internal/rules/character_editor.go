@@ -10,7 +10,7 @@ import (
 
 // Completion is distinct from legality: an unfinished, bounded build can be
 // persisted while remaining unavailable for rules-dependent play commands.
-func characterEditorGuidance(input character.Inputs, decisions Object, records Records, profile Ruleset, result *character.Result) {
+func characterSaveGuidance(input character.Inputs, records Records, profile Ruleset, result *character.Result) {
 	saveIssues := []character.Issue{}
 	unknown := []string{}
 	for ability := range input.Build.BaseScores {
@@ -40,6 +40,12 @@ func characterEditorGuidance(input character.Inputs, decisions Object, records R
 		slots[id] = character.EquipmentFacts{Slot: entry.Slot, BodyPlacements: entry.BodyPlacements}
 	}
 	result.Sheet.Equipment = slots
+	characterBuilderRepairs(input, result)
+}
+
+// filterBuilderOptions offers only the classes and feats whose prerequisites
+// the character meets where it would take them.
+func filterBuilderOptions(input character.Inputs, decisions *Decisions, records Records, profile Ruleset, result *character.Result) {
 	options := []character.Option{}
 	if len(input.Build.Levels) < profile.Constants.Character.MaximumLevel {
 		for _, class := range recordCatalog(records, "class") {
@@ -66,8 +72,8 @@ func characterEditorGuidance(input character.Inputs, decisions Object, records R
 	}
 	// Check prerequisites at acquisition, including ordered multiclass levels.
 	simpleLevels := len(input.Build.Levels) > 0 && len(input.Build.Levels) <= profile.Constants.Character.MaximumLevel
-	for _, selected := range objects(decisions["classes"]) {
-		simpleLevels = simpleLevels && recordByID(records, "class", text(selected["classId"])) != nil
+	for _, selected := range decisions.Classes {
+		simpleLevels = simpleLevels && recordByID(records, "class", selected.ClassID) != nil
 	}
 	acquisitions := selectedFeatAcquisitions(decisions, records, result.Plan.ClassChoices)
 	for _, group := range [][]character.PlanChoice{result.Plan.CreationChoices, result.Plan.ClassChoices} {
@@ -133,7 +139,6 @@ func characterEditorGuidance(input character.Inputs, decisions Object, records R
 			result.Guidance.Choices[descriptor.ID] = entry
 		}
 	}
-	characterBuilderRepairs(input, result)
 }
 
 func incompleteCharacterChoice(issue character.Issue, input character.Inputs, profile Ruleset, result *character.Result) bool {

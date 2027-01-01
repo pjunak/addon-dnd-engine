@@ -116,7 +116,7 @@ func TestSubclassCasterDeclaresLevelReplacements(t *testing.T) {
 		"spellcasting": Object{"type": "third", "ability": "INT", "prepares": "list", "levelReplacements": 1},
 		"progression":  []any{Object{"level": 3, "preparedSpells": 3, "spellSlots": []any{2, 0, 0, 0}}},
 	}}).byKind["subclass"]
-	sheet := hydrateView(Object{"classes": []any{Object{"classId": "fighter", "level": 3, "subclass": "arcane-guard"}}}, records, &profile).Sheet
+	sheet := hydrateView(decisionsFrom(Object{"classes": []any{Object{"classId": "fighter", "level": 3, "subclass": "arcane-guard"}}}), records, &profile).Sheet
 	caster := objects(object(sheet["spellcasting"])["perClass"])[0]
 	if want := (Object{"on": "classLevel", "count": 1}); !reflect.DeepEqual(caster["preparation"], want) {
 		t.Fatalf("preparation = %v, want %v", caster["preparation"], want)
@@ -302,10 +302,10 @@ func TestCharacterAbilityEffectsApplyAfterIncreasesAndRaisedCaps(t *testing.T) {
 		{19, character.Effect{Target: "abilityCap", Key: "CON", Mode: "add", Value: 2}, 21},
 	} {
 		input.Grants = []character.Grant{{ID: "boon", Name: "Reward", Active: true, Condition: "always", EffectiveLevel: 1, Effects: []character.Effect{example.effect}}}
-		decisions := Object{"baseStats": Object{"CON": example.base}, "abilityGrants": []any{Object{"assign": Object{"CON": 2}, "cap": 20}}}
+		decisions := &Decisions{BaseStats: map[string]int{"CON": example.base}, AbilityGrants: []abilityGrant{{Assign: map[string]int{"CON": 2}, Cap: 20}}}
 		result := character.Result{}
 		applyCharacterAbilityEffects(input, decisions, &result, profile, records)
-		if effective := integer(object(decisions["baseStats"])["CON"], 0) + 2; effective != example.want {
+		if effective := decisions.BaseStats["CON"] + 2; effective != example.want {
 			t.Fatalf("effect applied before increases/cap: %d, want %d", effective, example.want)
 		}
 	}

@@ -2,6 +2,7 @@ package rules
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -11,14 +12,26 @@ import (
 // EvaluateCharacter evaluates detached decisions. Completion, eligibility and
 // numerical constraints all belong here, never in the persistence or UI layer.
 func EvaluateCharacter(input character.Inputs, records Records, profile Ruleset) character.Result {
-	return evaluateCharacter(input, records, profile, false)
+	return evaluateCharacter(input, records, profile, everything)
 }
 
-// evaluateCharacter with valuesOnly stops once the statistics, conditions and
+// evaluationScope is how much of a result an evaluation prepares.
+type evaluationScope int
+
+const (
+	everything evaluationScope = iota
+	// beforePlay leaves the Builder's class and feat options unfiltered. A
+	// play command reads whether its character may play, and its sheet.
+	beforePlay
+	// onlyValues serves temporary effects.
+	onlyValues
+)
+
+// evaluateCharacter with onlyValues stops once the statistics, conditions and
 // concentration are calculated: the Builder plan, guidance, spell options,
 // validation, evidence and explanations that follow change none of them.
 // TemporaryEffects compares these values; a test keeps both paths equal.
-func evaluateCharacter(input character.Inputs, records Records, profile Ruleset, valuesOnly bool) (result character.Result) {
+func evaluateCharacter(input character.Inputs, records Records, profile Ruleset, scope evaluationScope) (result character.Result) {
 	snapshot := newCharacterRecordSnapshot(records)
 	if verifyRecords != nil {
 		defer verifyRecords(snapshot)
@@ -29,9 +42,9 @@ func evaluateCharacter(input character.Inputs, records Records, profile Ruleset,
 	// A values-only result is compared and dropped, never published.
 	original, source := input, records
 	defer func() {
-		if !valuesOnly {
+		if scope != onlyValues {
 			finishResult(&result)
-			if checkValues != nil {
+			if checkValues != nil && scope == everything {
 				checkValues(original, source, profile, result)
 			}
 		}
@@ -49,12 +62,12 @@ func evaluateCharacter(input character.Inputs, records Records, profile Ruleset,
 	hydrated := Hydrate(normalized, tracked, profile)
 	sheet := hydrated.Sheet
 	result.Sheet = character.Sheet{Status: character.SheetCalculated, Calculation: sheet}
-	sheet.Derived.Size = selectedSpeciesSize(normalized, recordByID(tracked, "species", text(normalized["species"])))
+	sheet.Derived.Size = selectedSpeciesSize(normalized, recordByID(tracked, "species", normalized.Species))
 	annotateSpellbookCapacity(input, sheet)
-	sheet.Feats = acquiredFeatRows(selectedFeats(normalized, tracked), objects(normalized["featAcquisitions"]))
+	sheet.Feats = acquiredFeatRows(selectedFeats(normalized, tracked), normalized.FeatAcquisitions)
 	for _, ability := range Abilities {
 		row := sheet.Abilities[ability]
-		row.Cap = integer(object(normalized["scoreCaps"])[ability], 0)
+		row.Cap = normalized.ScoreCaps[ability]
 		sheet.Abilities[ability] = row
 	}
 	baseAttunementWarning := attunementCapacityWarning(sheet.Attunement.Limit)
@@ -65,7 +78,7 @@ func evaluateCharacter(input character.Inputs, records Records, profile Ruleset,
 		input.Play.HP = sheet.Derived.MaxHP
 		result.Inputs.Play.HP = input.Play.HP
 	}
-	if valuesOnly {
+	if scope == onlyValues {
 		if needsChoices {
 			result.Sheet = character.Sheet{Status: character.SheetNeedsChoices}
 		}
@@ -73,7 +86,7 @@ func evaluateCharacter(input character.Inputs, records Records, profile Ruleset,
 		characterConcentration(input, tracked, profile, &result)
 		return result
 	}
-	normalized["resourceUses"] = characterRemainingResources(input, sheet)
+	normalized.ResourceUses = characterRemainingResources(input, sheet)
 	// Catalog discovery and legality checks must not retain every unselected
 	// option as character evidence. The calculation reads above are retained.
 	untracked := records
@@ -150,7 +163,10 @@ func evaluateCharacter(input character.Inputs, records Records, profile Ruleset,
 		result.Sheet = character.Sheet{Status: character.SheetNeedsChoices}
 		result.Explanations = map[string]character.Explanation{"status": explanation(engineText("Calculated values need choices"), engineText("Choose base abilities, species, background and the first class level to calculate the character."), nil, []character.Term{}, []character.Reference{})}
 	}
-	characterEditorGuidance(input, decisions, records, profile, &result)
+	characterSaveGuidance(input, records, profile, &result)
+	if scope == everything {
+		filterBuilderOptions(input, decisions, records, profile, &result)
+	}
 	inspiration := input.Play.Inspiration != nil && *input.Play.Inspiration
 	result.Sheet.Inspiration = inspiration
 	result.Guidance.AuthoredPlay = character.AuthoredPlay{Inspiration: true, QuickUse: true, Storage: true, BodyPlacement: true, Hands: true, Conditions: true}
@@ -195,30 +211,32 @@ var checkResult func(character.Result)
 // path TemporaryEffects uses.
 var checkValues func(character.Inputs, Records, Ruleset, character.Result)
 
-func characterDecisions(input character.Inputs, records Records, profile Ruleset, result *character.Result) Object {
+// characterDecisions reads the saved inputs as decisions. The returned maps
+// and lists belong to the caller.
+func characterDecisions(input character.Inputs, records Records, profile Ruleset, result *character.Result) *Decisions {
 	build, play := input.Build, input.Play
-	decisions := Object{"baseStats": toObject(build.BaseScores), "species": build.Species, "lineage": build.Lineage, "background": build.Background, "classes": []any{}, "featureChoices": Object{}, "abilityGrants": []any{}, "extraFeats": []any{}, "manualScores": build.Method != "point-buy",
-		"cantrips": toObject(build.Spells.Cantrips), "spellbook": toObject(build.Spells.Spellbook), "grantChoices": toObject(build.Spells.GrantChoices), "grantCastingAbilities": toObject(build.Spells.CastingAbilities), "spellSwaps": toArray(build.Spells.Swaps),
-		"hp": play.HP, "tempHp": play.TemporaryHP, "inventory": []any{}, "currency": toObject(play.Currency), "resourceUses": toObject(play.ResourceUses), "activeFeatures": toObject(play.ActiveFeatures), "preparedSpells": toObject(play.PreparedSpells)}
-	classes := []any{}
-	indexes := map[string]int{}
+	decisions := (&Decisions{
+		BaseStats: build.BaseScores, Species: build.Species, Lineage: build.Lineage, Background: build.Background,
+		ManualScores: build.Method != character.MethodPointBuy,
+		Cantrips:     build.Spells.Cantrips, Spellbook: build.Spells.Spellbook, GrantChoices: build.Spells.GrantChoices,
+		GrantCastingAbilities: build.Spells.CastingAbilities, SpellSwaps: build.Spells.Swaps,
+		HP: play.HP, TempHP: play.TemporaryHP, Currency: play.Currency, ResourceUses: play.ResourceUses,
+		ActiveFeatures: play.ActiveFeatures, PreparedSpells: play.PreparedSpells,
+	}).clone()
 	for _, level := range build.Levels {
-		index, exists := indexes[level.ClassID]
-		if !exists {
-			index = len(classes)
-			indexes[level.ClassID] = index
-			classes = append(classes, Object{"classId": level.ClassID, "level": 0, "subclass": build.Subclasses[level.ClassID]})
+		index := slices.IndexFunc(decisions.Classes, func(class character.PlanClass) bool { return class.ClassID == level.ClassID })
+		if index < 0 {
+			index = len(decisions.Classes)
+			decisions.Classes = append(decisions.Classes, character.PlanClass{ClassID: level.ClassID, Subclass: build.Subclasses[level.ClassID]})
 		}
-		class := object(classes[index])
-		class["level"] = integer(class["level"], 0) + 1
+		decisions.Classes[index].Level++
 	}
-	decisions["classes"] = classes
 	for _, grant := range input.Grants {
 		if !characterGrantActive(grant, input) {
 			continue
 		}
 		if grant.Feat != nil {
-			decisions["extraFeats"] = append(values(decisions["extraFeats"]), Object{"id": grant.ID, "featId": grant.Feat.ID, "name": grant.Name, "level": grant.EffectiveLevel})
+			decisions.ExtraFeats = append(decisions.ExtraFeats, extraFeat{ID: grant.ID, FeatID: grant.Feat.ID, Name: grant.Name, Level: grant.EffectiveLevel})
 		}
 	}
 	choices := append([]character.Choice(nil), build.Choices...)
@@ -230,8 +248,9 @@ func characterDecisions(input character.Inputs, records Records, profile Ruleset
 	})
 	// Parents may sort after their children (for example a species feat and
 	// its selections). Apply each available decision once, in dependency order.
-	// Feat, mode and package selections can expose dependent descriptors.
-	plan := BuilderPlan(decisions, records, profile)
+	// Feat, mode and package selections can expose dependent descriptors, so a
+	// choice the plan does not offer is looked up again after such a change.
+	plan, stale := BuilderPlan(decisions, records, profile), false
 	for len(choices) > 0 {
 		pending := []character.Choice{}
 		for _, choice := range choices {
@@ -241,6 +260,10 @@ func characterDecisions(input character.Inputs, records Records, profile Ruleset
 				continue
 			}
 			descriptor := findCharacterChoice(plan, choice.ID, decisions, records)
+			if descriptor == nil && stale {
+				plan, stale = BuilderPlan(decisions, records, profile), false
+				descriptor = findCharacterChoice(plan, choice.ID, decisions, records)
+			}
 			if descriptor == nil {
 				pending = append(pending, choice)
 				continue
@@ -248,13 +271,13 @@ func characterDecisions(input character.Inputs, records Records, profile Ruleset
 			if assignment := object(value); assignment != nil {
 				for _, ability := range Abilities {
 					if amount, exists := assignment[ability]; exists {
-						decisions = applyOwnedBuilderChoice(decisions, Object{"choiceId": choice.ID, "value": Object{"ability": ability, "amount": amount}}, records, plan)
+						applyBuilderChoice(decisions, builderChoice{ID: choice.ID, Ability: ability, Amount: integer(amount, 0)}, records, plan)
 					}
 				}
 			} else {
-				decisions = applyOwnedBuilderChoice(decisions, Object{"choiceId": choice.ID, "slot": choice.Slot, "value": value}, records, plan)
+				applyBuilderChoice(decisions, builderChoice{ID: choice.ID, Slot: choice.Slot, Value: text(value)}, records, plan)
 				if kind := descriptor.Kind; kind == character.ChoiceFeat || kind == character.ChoiceASIMode || kind == character.ChoiceEnumerated {
-					plan = BuilderPlan(decisions, records, profile)
+					stale = true
 				}
 			}
 		}
@@ -267,46 +290,37 @@ func characterDecisions(input character.Inputs, records Records, profile Ruleset
 		if item.Quantity < 1 {
 			continue
 		}
-		entry := Object{"id": item.ID, "name": item.Name, "qty": item.Quantity, "location": item.Location, "attuned": item.Attuned, "notes": item.Notes}
+		entry := inventoryEntry{ID: item.ID, Name: item.Name, Qty: item.Quantity, Location: item.Location, Attuned: item.Attuned, SpellRef: item.SpellID}
 		if characterItemSuspended(input, item.ID) {
-			entry["location"] = "carried"
+			entry.Location = "carried"
 		}
 		if hands := play.Hands; hands != nil && (item.ID == hands.Main || item.ID == hands.Off) {
-			entry["handGrip"] = "one"
+			entry.HandGrip = character.GripOne
 			if item.ID == hands.Main {
-				entry["handGrip"] = hands.Grip
+				entry.HandGrip = hands.Grip
 			}
 		}
-		if item.SpellID != "" {
-			entry["spellRef"] = item.SpellID
-		}
 		if item.Reference != nil {
-			entry["ref"] = item.Reference.ID
-			entry["kind"] = item.Reference.Kind
-			entry["itemRef"] = item.Reference.ID
-			entry["catalogId"] = item.Reference.ID
+			entry.Kind, entry.Ref = item.Reference.Kind, item.Reference.ID
 		}
 		// A magic weapon or armor is resolved once here, so every calculation
 		// reads its base record and already-gated bonus from the entry.
 		if form := characterItemForm(item, records); form != nil && form.base != nil {
-			entry["baseKind"], entry["baseRef"] = form.decl.kind, text(form.base["id"])
+			entry.BaseKind, entry.BaseRef = form.decl.kind, text(form.base["id"])
 			if form.applies(item) {
-				if form.bonus != 0 {
-					entry["gearBonus"] = form.bonus
-				}
-				entry["magic"] = true
+				entry.GearBonus, entry.Magic = form.bonus, true
 			}
 		}
-		decisions["inventory"] = append(values(decisions["inventory"]), entry)
+		decisions.Inventory = append(decisions.Inventory, entry)
 	}
-	decisions["itemGrants"] = characterItemGrantSources(input, records)
+	decisions.ItemGrants = characterItemGrantSources(input, records)
 	return decisions
 }
 
 // The public character model records spent uses. The existing arithmetic
 // helpers consume remaining uses, so the conversion is confined to this boundary.
-func characterRemainingResources(input character.Inputs, sheet *character.Calculation) Object {
-	remaining := Object{}
+func characterRemainingResources(input character.Inputs, sheet *character.Calculation) map[string]int {
+	remaining := map[string]int{}
 	for _, resource := range sheet.Resources {
 		remaining[resource.Key] = resource.Max - input.Play.ResourceUses[resource.Key]
 	}
@@ -315,31 +329,6 @@ func characterRemainingResources(input character.Inputs, sheet *character.Calcul
 
 func cloneCharacter(input character.Inputs) character.Inputs {
 	return deepCopy(input)
-}
-func toObject(value any) Object {
-	var result Object
-	decodeInto(value, &result)
-	if result == nil {
-		return Object{}
-	}
-	return result
-}
-func toArray(value any) []any {
-	var result []any
-	decodeInto(value, &result)
-	if result == nil {
-		return []any{}
-	}
-	return result
-}
-func decodeInto[T any](value any, target *T) {
-	// Decode detached replacements. Unmarshalling into an existing map merges
-	// keys and would resurrect ended activations or removed spell selections.
-	var replacement T
-	body, err := json.Marshal(value)
-	if err == nil && json.Unmarshal(body, &replacement) == nil {
-		*target = replacement
-	}
 }
 func addCharacterIssue(result *character.Result, id, target string, message character.Text, severity character.IssueSeverity, reference *character.Reference) {
 	for _, issue := range result.Issues {

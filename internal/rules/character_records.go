@@ -13,6 +13,8 @@ type characterRecordSnapshot struct {
 	source  Records
 	objects map[string]Object
 	lists   map[string][]Object
+	// features lists the feature records of each class.
+	features map[string][]Object
 	// decoded keeps each record with its source body while tests verify records.
 	decoded []decodedRecord
 }
@@ -82,6 +84,16 @@ func (records *characterRecordSnapshot) recordCatalog(kind string) []Object {
 		records.lists[kind] = list
 	}
 	return list
+}
+func (records *characterRecordSnapshot) classFeatures(classID string) []Object {
+	if records.features == nil {
+		records.features = map[string][]Object{}
+		for _, feature := range records.recordCatalog("feature") {
+			owner := text(feature["classId"])
+			records.features[owner] = append(records.features[owner], feature)
+		}
+	}
+	return records.features[classID]
 }
 
 // verifyRecords lets tests check, after each evaluation, that no rule changed

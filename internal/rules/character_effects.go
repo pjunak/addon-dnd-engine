@@ -202,41 +202,40 @@ func abilityScoreFloor(sources []characterEffectSource, ability string) int {
 // abilityGrantTotal sums one ability's score grants and the cap they allow:
 // the normal cap, raised by any contributing grant that names a higher one, up
 // to the hard limit.
-func abilityGrantTotal(grants []Object, ability string, ruleset Ruleset) (bonus, cap int) {
+func abilityGrantTotal(grants []abilityGrant, ability string, ruleset Ruleset) (bonus, cap int) {
 	cap = ruleset.Constants.AbilityCap
 	for _, grant := range grants {
-		amount := integer(object(grant["assign"])[ability], 0)
+		amount := grant.Assign[ability]
 		if amount == 0 {
 			continue
 		}
 		bonus += amount
-		cap = max(cap, min(ruleset.Constants.AbilityCapHard, integer(grant["cap"], cap)))
+		cap = max(cap, min(ruleset.Constants.AbilityCapHard, grant.Cap))
 	}
 	return bonus, cap
 }
 
-func applyCharacterAbilityEffects(input character.Inputs, decisions Object, result *character.Result, profile Ruleset, records Records) {
+func applyCharacterAbilityEffects(input character.Inputs, decisions *Decisions, result *character.Result, profile Ruleset, records Records) {
 	sources := characterEffectSources(input, records)
-	caps, scores := Object{}, Object{}
-	grants := objects(decisions["abilityGrants"])
+	caps, scores := map[string]int{}, map[string]int{}
 	for _, ability := range Abilities {
-		base := integer(object(decisions["baseStats"])[ability], 0)
-		bonus, cap := abilityGrantTotal(grants, ability, profile)
+		base := decisions.BaseStats[ability]
+		bonus, cap := abilityGrantTotal(decisions.AbilityGrants, ability, profile)
 		caps[ability] = effectNumber(cap, character.TargetAbilityCap, ability, sources, result)
-		score := effectNumber(min(integer(caps[ability], cap), base+bonus), character.TargetAbilityScore, ability, sources, result)
+		score := effectNumber(min(caps[ability], base+bonus), character.TargetAbilityScore, ability, sources, result)
 		// A "set" or "minimum" score (a Giant Strength belt) replaces the score
 		// rather than adding to it, so it lifts the cap up to the hard limit.
-		if floor := abilityScoreFloor(sources, ability); floor > integer(caps[ability], 0) {
+		if floor := abilityScoreFloor(sources, ability); floor > caps[ability] {
 			caps[ability] = min(profile.Constants.AbilityCapHard, floor)
 		}
-		if score < 1 || integer(caps[ability], 0) < 1 {
+		if score < 1 || caps[ability] < 1 {
 			addCharacterIssue(result, "ability-bound:"+ability, "abilities", engineText(ability+" must have a positive score and cap."), character.SeverityBlocker, nil)
 		}
 		scores[ability] = score - bonus
 	}
-	decisions["baseStats"] = scores
-	decisions["scoreCaps"] = caps
-	decisions["proficiencyBonus"] = effectNumber(profile.ProficiencyBonus(max(1, len(input.Build.Levels))), character.TargetProficiencyBonus, "", sources, result)
+	decisions.BaseStats, decisions.ScoreCaps = scores, caps
+	proficiency := effectNumber(profile.ProficiencyBonus(max(1, len(input.Build.Levels))), character.TargetProficiencyBonus, "", sources, result)
+	decisions.ProficiencyBonus = &proficiency
 	for _, grant := range sources {
 		if !grant.Active {
 			continue
@@ -250,9 +249,9 @@ func applyCharacterAbilityEffects(input character.Inputs, decisions Object, resu
 				continue
 			}
 			if _, ok := SkillAbility[effect.Key]; ok {
-				decisions["skillProficiencies"] = append(values(decisions["skillProficiencies"]), effect.Key)
+				decisions.SkillProficiencies = append(decisions.SkillProficiencies, effect.Key)
 			} else if contains(Abilities[:], effect.Key) {
-				decisions["saveProficiencies"] = append(values(decisions["saveProficiencies"]), effect.Key)
+				decisions.SaveProficiencies = append(decisions.SaveProficiencies, effect.Key)
 			} else {
 				addCharacterIssue(result, "proficiency-kind:"+grant.ID, grant.ID, engineText("Choose a supported skill or saving throw."), character.SeverityBlocker, nil)
 			}

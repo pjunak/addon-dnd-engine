@@ -23,9 +23,9 @@ func speciesSizeChoice(species Object) *character.PlanChoice {
 }
 
 // selectedSpeciesSize is the chosen or fixed size, or "" while unknown.
-func selectedSpeciesSize(decisions, species Object) string {
+func selectedSpeciesSize(decisions *Decisions, species Object) string {
 	if choice := speciesSizeChoice(species); choice != nil {
-		selected := text(object(decisions["featureChoices"])[choice.ID])
+		selected := decisions.FeatureChoices[choice.ID]
 		if selected != "" && contains(choice.From, selected) {
 			return selected
 		}

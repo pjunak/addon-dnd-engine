@@ -450,7 +450,7 @@ func TestSenseBonusExtendsOrGrantsASense(t *testing.T) {
 		})
 	}
 	sheet := &character.Calculation{Senses: map[string]int{}, Abilities: map[string]character.AbilityScore{}}
-	applyGenericGrants(Object{}, sheet, nil, nil, []activeModifier{{fields: Object{"target": "senseBonus", "key": "blindsight", "add": 10}}, {fields: Object{"target": "senseBonus", "key": "blindsight", "add": 5}}})
+	applyGenericGrants(&Decisions{}, sheet, nil, nil, []activeModifier{{fields: Object{"target": "senseBonus", "key": "blindsight", "add": 10}}, {fields: Object{"target": "senseBonus", "key": "blindsight", "add": 5}}})
 	if sheet.Senses["blindsight"] != 15 {
 		t.Fatal("feature senseBonus", sheet.Senses)
 	}

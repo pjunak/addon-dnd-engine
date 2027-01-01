@@ -10,7 +10,7 @@ import (
 
 // builderGuidance is a read-only companion to the Builder plan. It keeps
 // completion and option policy out of UI consumers without changing decisions.
-func builderGuidance(decisions Object, plan character.Plan, records Records, profile Ruleset, choiceOptions map[string][]character.Option) character.Guidance {
+func builderGuidance(decisions *Decisions, plan character.Plan, records Records, profile Ruleset, choiceOptions map[string][]character.Option) character.Guidance {
 	normalized := NormalizeBuilderDecisions(decisions, records, profile)
 	hydrated := Hydrate(normalized, records, profile)
 	choices, classes := map[string]character.ChoiceGuidance{}, []character.ClassGuidance{}
@@ -34,7 +34,7 @@ func builderGuidance(decisions Object, plan character.Plan, records Records, pro
 			issue.Severity = character.SeverityWarning
 		}
 	}
-	manual := truth(decisions["manualScores"])
+	manual := decisions.ManualScores
 	scoresValid, spent := true, 0
 	for _, ability := range Abilities {
 		score := plan.BaseStats[ability]
@@ -47,13 +47,13 @@ func builderGuidance(decisions Object, plan character.Plan, records Records, pro
 		}
 	}
 	add(0, scoresValid && (manual || spent == profile.Constants.PointBuy.Budget), "abilities", "Finish base ability scores", "character", 0)
-	species := recordByID(records, "species", text(decisions["species"]))
+	species := recordByID(records, "species", decisions.Species)
 	add(0, species != nil, "species", "Choose species", "character", 0)
-	add(0, recordByID(records, "background", text(decisions["background"])) != nil, "background", "Choose background", "character", 0)
+	add(0, recordByID(records, "background", decisions.Background) != nil, "background", "Choose background", "character", 0)
 	if lineages := objects(species["lineages"]); len(lineages) > 0 {
 		valid := false
 		for _, lineage := range lineages {
-			valid = valid || text(lineage["id"]) == text(decisions["lineage"])
+			valid = valid || text(lineage["id"]) == decisions.Lineage
 		}
 		add(0, valid, "lineage", "Choose lineage", "character", 0)
 	}
@@ -121,10 +121,10 @@ func builderGuidance(decisions Object, plan character.Plan, records Records, pro
 		id := caster.ClassID
 		name := firstText(recordByID(records, "class", id)["name"], id)
 		if required := caster.CantripsKnown; required > 0 {
-			add(2, len(unique(stringsOf(object(decisions["cantrips"])[id]))) == required, "cantrips:"+id, "Choose {0} cantrips", "spells", 0, name)
+			add(2, len(unique(decisions.Cantrips[id])) == required, "cantrips:"+id, "Choose {0} cantrips", "spells", 0, name)
 		}
 		if caster.Prepares == "spellbook" && caster.SpellbookKnown > 0 {
-			spellbook := unique(stringsOf(object(decisions["spellbook"])[id]))
+			spellbook := unique(decisions.Spellbook[id])
 			done := len(spellbook) >= caster.SpellbookKnown && len(spellbookSchoolShortfalls(caster, spellbook, records)) == 0
 			add(2, done, "spellbook:"+id, "Choose {0} spellbook spells", "spells", 0, name)
 		}
@@ -159,7 +159,7 @@ func labelArgs(values []string) []any {
 	return result
 }
 
-func builderChoiceGuidance(decisions Object, choice character.PlanChoice, sheet *character.Calculation, records Records, options []character.Option) character.ChoiceGuidance {
+func builderChoiceGuidance(decisions *Decisions, choice character.PlanChoice, sheet *character.Calculation, records Records, options []character.Option) character.ChoiceGuidance {
 	label, args := choiceHeading(choice, records)
 	if acquired := choice.Acquisition; acquired != nil {
 		label = "{0} · {1} · {2}"
@@ -192,14 +192,14 @@ func builderChoiceGuidance(decisions Object, choice character.PlanChoice, sheet 
 		entry.Picked, entry.Required, entry.Done = guidanceAbility(decisions, choice)
 		return entry
 	case character.ChoiceASIMode:
-		mode := text(object(decisions["featureChoices"])[choice.ID])
+		mode := decisions.FeatureChoices[choice.ID]
 		if mode == "asi" {
 			entry.Picked, entry.Required, entry.Done = guidanceAbility(decisions, *choice.Ability)
 		}
 		feat := choice.Feat.Choice()
 		entry.FeatOptions = builderChoiceOptions(feat, sheet, records)
 		if mode == "feat" {
-			selected := text(object(decisions["featureChoices"])[feat.ID])
+			selected := decisions.FeatureChoices[feat.ID]
 			valid := false
 			for _, option := range entry.FeatOptions {
 				valid = valid || option.ID == selected
@@ -230,16 +230,15 @@ func builderChoiceGuidance(decisions Object, choice character.PlanChoice, sheet 
 	return entry
 }
 
-func guidanceAbility(decisions Object, descriptor character.PlanChoice) (int, int, bool) {
+func guidanceAbility(decisions *Decisions, descriptor character.PlanChoice) (int, int, bool) {
 	budget, total, valid := max(1, descriptor.Budget), 0, true
 	perAbilityMax := budget
 	if descriptor.PerAbilityMax != 0 {
 		perAbilityMax = descriptor.PerAbilityMax
 	}
-	for _, grant := range objects(decisions["abilityGrants"]) {
-		if text(grant["id"]) == descriptor.ID {
-			for ability, amount := range object(grant["assign"]) {
-				value := integer(amount, 0)
+	for _, grant := range decisions.AbilityGrants {
+		if grant.ID == descriptor.ID {
+			for ability, value := range grant.Assign {
 				total += max(0, value)
 				valid = valid && value >= 0 && value <= perAbilityMax && (descriptor.Eligible == nil || contains(descriptor.Eligible, ability))
 			}

@@ -111,7 +111,7 @@ func TestSubclassFeaturePrerequisitesUseCanonicalAcquiredIdentity(t *testing.T) 
 		t.Fatal("canonical subclass prerequisite did not resolve", result.Issues)
 	}
 	for _, level := range []int{2, 4} {
-		sheet := hydrateView(Object{"classes": []any{Object{"classId": "fighter", "subclass": "mystic", "level": level}}}, records, &profile).Sheet
+		sheet := hydrateView(decisionsFrom(Object{"classes": []any{Object{"classId": "fighter", "subclass": "mystic", "level": level}}}), records, &profile).Sheet
 		counts := map[string]int{}
 		for _, feature := range objects(sheet["features"]) {
 			counts[text(feature["id"])]++

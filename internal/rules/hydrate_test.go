@@ -3,16 +3,17 @@ package rules
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 )
 
 func TestHydrateCoreCharacterMath(t *testing.T) {
 	t.Parallel()
 	profile := syntheticRuleset(t)
-	result := hydrateView(Object{
+	result := hydrateView(decisionsFrom(Object{
 		"baseStats": Object{"INT": 16, "CON": 14},
 		"classes":   []any{Object{"classId": "wizard", "level": 5}},
-	}, syntheticRecords(), &profile)
+	}), syntheticRecords(), &profile)
 	if len(result.Warnings) != 0 {
 		t.Fatalf("warnings = %v", result.Warnings)
 	}
@@ -44,9 +45,9 @@ func TestHydrateCoreCharacterMath(t *testing.T) {
 func TestHydrateKeepsPactMagicSeparate(t *testing.T) {
 	t.Parallel()
 	profile := syntheticRuleset(t)
-	result := hydrateView(Object{
+	result := hydrateView(decisionsFrom(Object{
 		"classes": []any{Object{"classId": "warlock", "level": 5}},
-	}, syntheticRecords(), &profile)
+	}), syntheticRecords(), &profile)
 	spellcasting := object(view(result.Sheet)["spellcasting"])
 	if len(integersOf(spellcasting["slots"])) != 0 {
 		t.Fatalf("slots = %v", spellcasting["slots"])
@@ -72,19 +73,19 @@ func TestHydrateUsesMulticlassOrderAndProfileRounding(t *testing.T) {
 	t.Parallel()
 	profile := syntheticRuleset(t)
 	profile.Constants.CasterFractions.Half = "down"
-	wizardFirst := hydrateView(Object{"classes": []any{
+	wizardFirst := hydrateView(decisionsFrom(Object{"classes": []any{
 		Object{"classId": "wizard", "level": 3}, Object{"classId": "fighter", "level": 1},
-	}}, syntheticRecords(), &profile).Sheet
-	fighterFirst := hydrateView(Object{"classes": []any{
+	}}), syntheticRecords(), &profile).Sheet
+	fighterFirst := hydrateView(decisionsFrom(Object{"classes": []any{
 		Object{"classId": "fighter", "level": 1}, Object{"classId": "wizard", "level": 3},
-	}}, syntheticRecords(), &profile).Sheet
+	}}), syntheticRecords(), &profile).Sheet
 	if !truth(object(object(wizardFirst["saves"])["INT"])["proficient"]) ||
 		!truth(object(object(fighterFirst["saves"])["STR"])["proficient"]) {
 		t.Fatal("origin class did not control saving throw proficiency")
 	}
-	multiclass := hydrateView(Object{"classes": []any{
+	multiclass := hydrateView(decisionsFrom(Object{"classes": []any{
 		Object{"classId": "paladin", "level": 5}, Object{"classId": "sorcerer", "level": 1},
-	}}, syntheticRecords(), &profile).Sheet
+	}}), syntheticRecords(), &profile).Sheet
 	slots := integersOf(object(multiclass["spellcasting"])["slots"])
 	if len(slots) != 2 || slots[0] != 4 || slots[1] != 2 {
 		t.Fatalf("slots = %v", slots)
@@ -94,11 +95,11 @@ func TestHydrateUsesMulticlassOrderAndProfileRounding(t *testing.T) {
 func TestHydrateInterpretsGenericSpeciesAndWeaponRecords(t *testing.T) {
 	t.Parallel()
 	profile := syntheticRuleset(t)
-	result := hydrateView(Object{
+	result := hydrateView(decisionsFrom(Object{
 		"baseStats": Object{"STR": 16, "DEX": 14, "CON": 14},
 		"classes":   []any{Object{"classId": "barbarian", "level": 5}}, "species": "dwarf",
 		"inventory": []any{Object{"ref": "longsword", "location": "equipped"}},
-	}, syntheticRecords(), &profile).Sheet
+	}), syntheticRecords(), &profile).Sheet
 	if integer(object(result["derived"])["maxHp"], 0) != 55 ||
 		integer(object(result["senses"])["darkvision"], 0) != 120 ||
 		!contains(stringsOf(result["resistances"]), "poison") || len(values(result["weapons"])) != 1 {
@@ -109,7 +110,7 @@ func TestHydrateInterpretsGenericSpeciesAndWeaponRecords(t *testing.T) {
 func TestHydrateAppliesGenericChoicePackagesAndActiveModifiers(t *testing.T) {
 	t.Parallel()
 	profile := syntheticRuleset(t)
-	result := hydrateView(Object{
+	result := hydrateView(decisionsFrom(Object{
 		"baseStats": Object{"DEX": 14, "CON": 14},
 		"classes":   []any{Object{"classId": "fighter", "level": 3}},
 		"feats":     []any{Object{"featId": "guardian"}, Object{"featId": "adaptable"}},
@@ -117,7 +118,7 @@ func TestHydrateAppliesGenericChoicePackagesAndActiveModifiers(t *testing.T) {
 			"feat:adaptable:heritage": "stone",
 		},
 		"activeFeatures": Object{"feat:guardian:stance": true},
-	}, syntheticRecords(), &profile).Sheet
+	}), syntheticRecords(), &profile).Sheet
 	if integer(object(result["derived"])["armorClass"], 0) != 13 ||
 		integer(result["speed"], 0) != 35 || integer(result["flySpeed"], 0) != 35 ||
 		integer(result["concentrationSaveBonus"], 0) != 2 ||
@@ -136,7 +137,7 @@ func TestHydrateAppliesGenericChoicePackagesAndActiveModifiers(t *testing.T) {
 func TestHydrateMaterializesSpellGrantsResourcesAndFeatureIdentity(t *testing.T) {
 	t.Parallel()
 	profile := syntheticRuleset(t)
-	result := hydrateView(Object{
+	result := hydrateView(decisionsFrom(Object{
 		"baseStats": Object{"INT": 16},
 		"classes":   []any{Object{"classId": "wizard", "level": 2}},
 		"feats":     []any{Object{"featId": "magic-initiate"}, Object{"featId": "guardian"}},
@@ -144,7 +145,7 @@ func TestHydrateMaterializesSpellGrantsResourcesAndFeatureIdentity(t *testing.T)
 			"feat:magic-initiate:mi-cantrips": []any{"fire-bolt"},
 			"feat:magic-initiate:mi-spell":    []any{"mage-armor"},
 		},
-	}, syntheticRecords(), &profile).Sheet
+	}), syntheticRecords(), &profile).Sheet
 	spellcasting := object(result["spellcasting"])
 	if len(values(spellcasting["granted"])) != 2 || len(values(spellcasting["pendingChoices"])) != 2 {
 		t.Fatalf("spellcasting = %+v", spellcasting)
@@ -164,12 +165,12 @@ func TestBuilderPlanAndMutationsFollowRulesetPolicy(t *testing.T) {
 	t.Parallel()
 	profile := syntheticRuleset(t)
 	records := syntheticRecords()
-	decisions := Object{
+	decisions := decisionsFrom(Object{
 		"background":     "acolyte",
 		"classes":        []any{Object{"classId": "fighter", "level": 19}},
 		"featureChoices": Object{},
 		"abilityGrants":  []any{},
-	}
+	})
 	plan := view(BuilderPlan(decisions, records, profile))
 	creation := objects(plan["creationAbilityChoices"])
 	if len(creation) != 1 || text(creation[0]["id"]) != "bgasi" {
@@ -184,8 +185,7 @@ func TestBuilderPlanAndMutationsFollowRulesetPolicy(t *testing.T) {
 	decisions = ApplyBuilderChoice(decisions, Object{
 		"choiceId": "bgasi", "value": Object{"ability": "INT", "amount": 3},
 	}, records, profile)
-	grant := objects(decisions["abilityGrants"])[0]
-	if integer(object(grant["assign"])["INT"], 0) != 2 {
+	if grant := decisions.AbilityGrants[0]; grant.Assign["INT"] != 2 {
 		t.Fatalf("background grant = %+v", grant)
 	}
 	decisions = ApplyBuilderChoice(decisions, Object{
@@ -194,15 +194,13 @@ func TestBuilderPlanAndMutationsFollowRulesetPolicy(t *testing.T) {
 	decisions = ApplyBuilderChoice(decisions, Object{
 		"choiceId": "asi:fighter:19:feat", "value": "boon-of-fortitude",
 	}, records, profile)
-	featGrant := findGrant(objects(decisions["abilityGrants"]), "asi:fighter:19:featability")
-	if featGrant == nil || integer(object(featGrant["assign"])["CON"], 0) != 1 ||
-		integer(featGrant["cap"], 0) != 30 {
-		t.Fatalf("feat grant = %+v", featGrant)
+	feat := slices.IndexFunc(decisions.AbilityGrants, func(grant abilityGrant) bool { return grant.ID == "asi:fighter:19:featability" })
+	if feat < 0 || decisions.AbilityGrants[feat].Assign["CON"] != 1 || decisions.AbilityGrants[feat].Cap != 30 {
+		t.Fatalf("grants = %+v", decisions.AbilityGrants)
 	}
 	normalized := NormalizeBuilderDecisions(decisions, records, profile)
-	if findFeat(values(normalized["feats"]), "magic-initiate") == nil ||
-		findFeat(values(normalized["feats"]), "boon-of-fortitude") == nil {
-		t.Fatalf("normalized feats = %+v", normalized["feats"])
+	if !contains(normalized.Feats, "magic-initiate") || !contains(normalized.Feats, "boon-of-fortitude") {
+		t.Fatalf("normalized feats = %+v", normalized.Feats)
 	}
 }
 
@@ -306,25 +304,6 @@ func findChoice(choices []Object, id string) Object {
 	return nil
 }
 
-func findGrant(grants []Object, id string) Object {
-	for _, grant := range grants {
-		if text(grant["id"]) == id {
-			return grant
-		}
-	}
-	return nil
-}
-
-func findFeat(feats []any, id string) Object {
-	for _, raw := range feats {
-		feat := object(raw)
-		if text(feat["featId"]) == id {
-			return feat
-		}
-	}
-	return nil
-}
-
 func newMemoryRecords(records []Object) memoryRecords {
 	result := memoryRecords{byKind: make(map[string]map[string]json.RawMessage)}
 	for _, record := range records {
@@ -349,13 +328,13 @@ func TestClassTrainingUsesDeclaredToolChoicesAndWeaponSubsets(t *testing.T) {
 		"category": "martial", "range": "melee", "damage": "1d6", "properties": []any{"finesse", "light"}})
 	records.byKind["weapon"]["club"] = mustJSON(Object{"kind": "weapon", "id": "club", "name": "Club",
 		"category": "simple", "range": "melee", "damage": "1d4", "properties": []any{"light"}})
-	decisions := Object{"classes": []any{Object{"classId": "monk", "level": 1}}}
+	decisions := decisionsFrom(Object{"classes": []any{Object{"classId": "monk", "level": 1}}})
 	choice := findChoice(objects(view(BuilderPlan(decisions, records, profile))["classChoices"]), "tools:monk")
 	if choice == nil || integer(choice["count"], 0) != 1 || !contains(stringsOf(choice["from"]), "smiths-tools") {
 		t.Fatalf("class tool choice = %+v", choice)
 	}
-	decisions["toolProficiencies"] = []any{"lute"}
-	decisions["inventory"] = []any{Object{"ref": "scimitar", "location": "equipped"}, Object{"ref": "club", "location": "equipped"}}
+	decisions.ToolProficiencies = []string{"lute"}
+	decisions.Inventory = []inventoryEntry{{Ref: "scimitar", Location: "equipped"}, {Ref: "club", Location: "equipped"}}
 	sheet := hydrateView(decisions, records, &profile).Sheet
 	if !contains(stringsOf(object(sheet["proficiencies"])["tools"]), "lute") {
 		t.Fatalf("tools = %+v", object(sheet["proficiencies"])["tools"])
@@ -383,11 +362,11 @@ func TestHydrateReportsSpellPreparation(t *testing.T) {
 		caster("bard", Object{"levelReplacements": 1}),
 		caster("warlock", Object{"preparationChange": Object{"on": "longRest", "count": 0}}),
 	})
-	result := hydrateView(Object{
+	result := hydrateView(decisionsFrom(Object{
 		"classes": []any{Object{"classId": "cleric", "level": 1}, Object{"classId": "paladin", "level": 1},
 			Object{"classId": "bard", "level": 1}, Object{"classId": "warlock", "level": 1}},
 		"preparedSpells": Object{"cleric": []any{"bless", "bless", "cure-wounds"}},
-	}, records, &profile)
+	}), records, &profile)
 	casters := map[string]Object{}
 	for _, raw := range values(object(view(result.Sheet)["spellcasting"])["perClass"]) {
 		casters[text(object(raw)["classId"])] = object(raw)
@@ -414,7 +393,7 @@ func TestHydrateReportsSpellPreparation(t *testing.T) {
 func TestHydrateTotalsCurrencyWorth(t *testing.T) {
 	t.Parallel()
 	profile := syntheticRuleset(t)
-	decisions := Object{"currency": Object{"cp": 12.0, "sp": 30.0, "ep": 0.0, "gp": 87.0, "pp": 2.0, "shells": 9.0}}
+	decisions := decisionsFrom(Object{"currency": Object{"cp": 12.0, "sp": 30.0, "ep": 0.0, "gp": 87.0, "pp": 2.0, "shells": 9.0}})
 	if worth := hydrateView(decisions, syntheticRecords(), &profile).Sheet["currencyWorth"]; worth != nil {
 		t.Fatalf("worth without coin values = %v", worth)
 	}

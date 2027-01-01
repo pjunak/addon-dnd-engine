@@ -223,12 +223,11 @@ func characterConditions(input character.Inputs, records Records, profile Rulese
 // them immune.
 func characterGrantedConditions(input character.Inputs, records Records, immunities []string, rows *[]character.SheetCondition) ([]character.Term, []character.Reference) {
 	granted, byID := []string{}, map[string]*character.SheetCondition{}
-	for _, raw := range characterItemGrantSources(input, records) {
-		item := object(raw)
-		if !truth(item["active"]) {
+	for _, item := range characterItemGrantSources(input, records) {
+		if !item.Active {
 			continue
 		}
-		for _, condition := range objects(object(item["grants"])["conditions"]) {
+		for _, condition := range objects(item.Grants["conditions"]) {
 			id := text(condition["id"])
 			row := byID[id]
 			if row == nil {
@@ -241,7 +240,7 @@ func characterGrantedConditions(input character.Inputs, records Records, immunit
 				granted = append(granted, id)
 			}
 			row.Level++
-			row.Sources = append(row.Sources, sourceFromObject(object(item["source"])))
+			row.Sources = append(row.Sources, item.Source)
 		}
 	}
 	terms, refs := []character.Term{}, []character.Reference{}

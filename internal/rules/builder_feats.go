@@ -24,7 +24,7 @@ func featChoiceOwner(acquired featAcquisition, record Object) string {
 	return owner
 }
 
-func selectedFeatAcquisitions(source Object, records Records, classChoices []character.PlanChoice) []featAcquisition {
+func selectedFeatAcquisitions(source *Decisions, records Records, classChoices []character.PlanChoice) []featAcquisition {
 	result := []featAcquisition{}
 	add := func(id, featID, name, classID string, level int, ancestors []string) {
 		if featID == "" || contains(ancestors, featID) || recordView(records, "feat", featID) == nil {
@@ -41,14 +41,14 @@ func selectedFeatAcquisitions(source Object, records Records, classChoices []cha
 			result[len(result)-1].presets = object(record["originFeatChoices"])
 		}
 	}
-	for _, grant := range objects(source["extraFeats"]) {
-		add("grant:"+text(grant["id"]), text(grant["featId"]), firstText(grant["name"], grant["id"]), "", integer(grant["level"], 1), nil)
+	for _, grant := range source.ExtraFeats {
+		add("grant:"+grant.ID, grant.FeatID, firstText(grant.Name, grant.ID), "", grant.Level, nil)
 	}
 	appendSelections := func(choices []character.PlanChoice, ancestors []string) {
 		for _, descriptor := range choices {
 			choice := descriptor
 			if descriptor.Kind == character.ChoiceASIMode {
-				if text(object(source["featureChoices"])[descriptor.ID]) != "feat" {
+				if source.FeatureChoices[descriptor.ID] != "feat" {
 					continue
 				}
 				choice = descriptor.Feat.Choice()
@@ -71,7 +71,7 @@ func selectedFeatAcquisitions(source Object, records Records, classChoices []cha
 			count := max(1, choice.Count)
 			for slot := 0; slot < count; slot++ {
 				id := choiceIDForSlot(choice.ID, slot, count)
-				value := text(object(source["featureChoices"])[id])
+				value := source.FeatureChoices[id]
 				if slot == 0 && value == "" {
 					value = choice.Default
 				}
@@ -94,11 +94,7 @@ func selectedFeatAcquisitions(source Object, records Records, classChoices []cha
 	followDeclared()
 	// Direct feat inputs belong to the shared arithmetic adapter. Normalized
 	// characters also carry this summary; do not mistake it for a new grant.
-	for index, raw := range values(source["feats"]) {
-		id := text(raw)
-		if record := object(raw); record != nil {
-			id = firstText(record["featId"], record["id"])
-		}
+	for index, id := range source.Feats {
 		owned := false
 		for _, acquired := range result {
 			owned = owned || acquired.featID == id

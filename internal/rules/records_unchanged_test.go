@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	checkValues = func(input character.Inputs, records Records, profile Ruleset, full character.Result) {
-		lean := evaluateCharacter(input, records, profile, true)
+		lean := evaluateCharacter(input, records, profile, onlyValues)
 		if (full.Sheet.Calculation == nil) != (lean.Sheet.Calculation == nil) || full.Sheet.Calculation != nil && !reflect.DeepEqual(markedValues(full.Sheet), markedValues(lean.Sheet)) {
 			valueDrift.Add(1)
 		}

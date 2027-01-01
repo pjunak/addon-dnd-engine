@@ -42,7 +42,7 @@ func TestCharacterExplanationsScopeMulticlassAndAcquisitionSources(t *testing.T)
 			Object{"classId": "fighter", "ability": "INT"}, Object{"classId": "warlock", "ability": "CHA", "pact": Object{"slots": 1}}, Object{"classId": "wizard", "ability": "INT"},
 		}},
 	}
-	decisions := Object{"abilityGrants": []any{Object{"assign": Object{"INT": 2}, "source": Object{"type": "background", "id": "scholar"}}}}
+	decisions := decisionsFrom(Object{"abilityGrants": []any{Object{"assign": Object{"INT": 2}, "source": Object{"type": "background", "id": "scholar"}}}})
 	want := map[string][]character.Reference{
 		"abilities.INT.score":             {ref("background", "scholar"), ref("magic-item", "charm")},
 		"abilities.INT.mod":               {ref("background", "scholar"), ref("magic-item", "charm")},

@@ -66,9 +66,7 @@ func characterProficiencyOptions(input character.Inputs, plan character.Plan, re
 			continue
 		}
 		normalized := NormalizeBuilderDecisions(decisions, records, profile)
-		for key, value := range resolveBuilderChoices(decisions, basePlan, records) {
-			normalized[key] = value
-		}
+		normalized.choiceResults = resolveBuilderChoices(decisions, basePlan, records)
 		sheet := Hydrate(normalized, records, profile).Sheet
 		applyCharacterEffects(prefix, sheet, &detached, records)
 		tools := sheet.Proficiencies.Tools

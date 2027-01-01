@@ -84,10 +84,10 @@ type armorState struct {
 	shield   bool
 }
 
-func equippedArmor(decisions Object, records Records) armorState {
+func equippedArmor(decisions *Decisions, records Records) armorState {
 	state := armorState{}
-	for _, item := range objects(decisions["inventory"]) {
-		if text(item["location"]) != "equipped" {
+	for _, item := range decisions.Inventory {
+		if item.Location != "equipped" {
 			continue
 		}
 		switch kind := text(inventoryRecord(item, records, "armor")["armorType"]); kind {

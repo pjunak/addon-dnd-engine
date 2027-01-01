@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func validateCharacter(input character.Inputs, decisions Object, records Records, profile Ruleset, result *character.Result) {
+func validateCharacter(input character.Inputs, decisions *Decisions, records Records, profile Ruleset, result *character.Result) {
 	validateCharacterConditions(input, records, profile, result)
 	validateCharacterQuickUse(input, result)
 	validateCharacterStorage(input, result)
@@ -289,7 +289,7 @@ func validateCharacterRolls(input character.Inputs, result *character.Result, po
 	}
 }
 
-func findCharacterChoice(plan character.Plan, id string, decisions Object, records Records) *character.PlanChoice {
+func findCharacterChoice(plan character.Plan, id string, decisions *Decisions, records Records) *character.PlanChoice {
 	if ability := findAbilityChoice(plan, id, decisions, records); ability != nil {
 		return ability
 	}
@@ -337,11 +337,11 @@ func validateSelectedProgression(input character.Inputs, records Records, profil
 		prefix := replacementPrefix(input, index+1)
 		detached := character.Result{Issues: []character.Issue{}}
 		var acquisitions []featAcquisition
-		var authored Object
+		var authored *Decisions
 		if checks.feats {
 			authored = characterDecisions(prefix, records, profile, &detached)
 			_, classes := builderModel(authored)
-			acquisitions = selectedFeatAcquisitions(authored, records, collectClassChoices(classes, object(authored["featureChoices"]), records, profile))
+			acquisitions = selectedFeatAcquisitions(authored, records, collectClassChoices(classes, authored.FeatureChoices, records, profile))
 		}
 		if checks.classes && index > 0 && !seenClasses[level.ClassID] {
 			classIDs := []string{level.ClassID}
@@ -378,7 +378,7 @@ func validateSelectedProgression(input character.Inputs, records Records, profil
 			continue
 		}
 		newFeats := map[string]bool{}
-		var decisions Object
+		var decisions *Decisions
 		var plan *character.Plan
 		featCounts := map[string]int{}
 		currentAcquisitions := map[string]string{}
@@ -412,8 +412,7 @@ func validateSelectedProgression(input character.Inputs, records Records, profil
 				// Earlier levels still discover acquisitions and repetition, but
 				// need no normalized sheet unless a new relevant feat requires it.
 				decisions = NormalizeBuilderDecisions(authored, records, profile)
-				for _, feat := range objects(decisions["feats"]) {
-					id := text(feat["featId"])
+				for _, id := range decisions.Feats {
 					if !seenFeats[id] {
 						newFeats[id] = true
 					}
@@ -421,25 +420,23 @@ func validateSelectedProgression(input character.Inputs, records Records, profil
 				built := BuilderPlan(decisions, records, profile)
 				plan = &built
 			}
-			prior := cloneObjectDeep(decisions)
-			remaining := []any{}
-			for _, current := range objects(prior["feats"]) {
-				if !newFeats[text(current["featId"])] {
-					remaining = append(remaining, current)
+			prior := decisions.clone()
+			prior.Feats = []string{}
+			for _, current := range decisions.Feats {
+				if !newFeats[current] {
+					prior.Feats = append(prior.Feats, current)
 				}
 			}
-			prior["feats"] = remaining
-			grants := []any{}
-			for _, grant := range objects(prior["abilityGrants"]) {
-				remove := strings.HasSuffix(acquired.id, ":feat") && text(grant["id"]) == strings.TrimSuffix(acquired.id, ":feat")+":featability"
+			prior.AbilityGrants = []abilityGrant{}
+			for _, grant := range decisions.AbilityGrants {
+				remove := strings.HasSuffix(acquired.id, ":feat") && grant.ID == strings.TrimSuffix(acquired.id, ":feat")+":featability"
 				for featID := range newFeats {
 					remove = remove || characterGrantFromFeat(grant, featID, *plan, decisions)
 				}
 				if !remove {
-					grants = append(grants, grant)
+					prior.AbilityGrants = append(prior.AbilityGrants, grant)
 				}
 			}
-			prior["abilityGrants"] = grants
 			applyCharacterAbilityEffects(prefix, prior, &detached, profile, records)
 			before := Hydrate(prior, records, profile).Sheet
 			validatePrerequisite(record["prerequisites"], "feat:"+id, "choices", prefix, before, result, &character.Reference{Kind: "feat", ID: id})
@@ -452,14 +449,13 @@ func validateSelectedProgression(input character.Inputs, records Records, profil
 	}
 }
 
-func characterGrantFromFeat(grant Object, featID string, plan character.Plan, decisions Object) bool {
-	source := object(grant["source"])
-	if text(source["type"]) == "feat" && text(source["id"]) == featID {
+func characterGrantFromFeat(grant abilityGrant, featID string, plan character.Plan, decisions *Decisions) bool {
+	if grant.Source.Type == character.SourceFeat && grant.Source.ID == featID {
 		return true
 	}
 	for _, choice := range plan.ClassChoices {
 		feat := choice.Feat
-		if feat != nil && feat.Ability != nil && feat.Ability.ID == text(grant["id"]) && text(object(decisions["featureChoices"])[feat.ID]) == featID {
+		if feat != nil && feat.Ability != nil && feat.Ability.ID == grant.ID && decisions.FeatureChoices[feat.ID] == featID {
 			return true
 		}
 	}

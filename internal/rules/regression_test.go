@@ -75,7 +75,12 @@ func TestRegressionVectors(t *testing.T) {
 				vector.Expected = actual
 				return
 			}
-			if diff := vectorDifference(vector.Expected, actual, "$"); diff != "" {
+			expected := vector.Expected
+			if vector.Operation == "apply" {
+				// Decisions are written like the inputs, without their empty fields.
+				expected = jsonForm(t, decisionsFrom(object(expected)))
+			}
+			if diff := vectorDifference(expected, actual, "$"); diff != "" {
 				t.Error(diff)
 			}
 		})
@@ -97,26 +102,31 @@ func runRegressionVector(t *testing.T, vector regressionVector, records vectorRe
 	var result any
 	switch vector.Operation {
 	case "hydrate":
-		result = Hydrate(NormalizeBuilderDecisions(vector.Input, records, profile), records, profile)
+		result = Hydrate(NormalizeBuilderDecisions(decisionsFrom(vector.Input), records, profile), records, profile)
 	case "builder-plan":
-		result = BuilderPlan(vector.Input, records, profile)
+		result = BuilderPlan(decisionsFrom(vector.Input), records, profile)
 	case "apply":
-		result = ApplyBuilderChoice(object(vector.Input["decisions"]), object(vector.Input["change"]), records, profile)
+		result = ApplyBuilderChoice(decisionsFrom(object(vector.Input["decisions"])), object(vector.Input["change"]), records, profile)
 	default:
 		t.Fatalf("unknown vector operation %q", vector.Operation)
 	}
 	if after, _ := json.Marshal(vector.Input); string(before) != string(after) {
 		t.Fatal("engine mutated the input decisions")
 	}
-	encoded, err := json.Marshal(result)
+	return jsonForm(t, result)
+}
+
+func jsonForm(t *testing.T, value any) any {
+	t.Helper()
+	encoded, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var actual any
-	if err = json.Unmarshal(encoded, &actual); err != nil {
+	var result any
+	if err = json.Unmarshal(encoded, &result); err != nil {
 		t.Fatal(err)
 	}
-	return actual
+	return result
 }
 
 func vectorDifference(expected, actual any, path string) string {

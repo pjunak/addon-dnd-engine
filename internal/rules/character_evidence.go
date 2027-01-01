@@ -72,6 +72,9 @@ func (records *characterRecords) Values(kind string) []json.RawMessage {
 func (records *characterRecords) recordCatalog(kind string) []Object {
 	return recordCatalog(records.source, kind)
 }
+func (records *characterRecords) classFeatures(classID string) []Object {
+	return classFeatures(records.source, classID)
+}
 func (records *characterRecords) evidence() []character.Evidence {
 	keys := make([]string, 0, len(records.selected))
 	for key := range records.selected {
@@ -410,4 +413,19 @@ func bonusTerms(bonuses []Object) []character.Term {
 		terms = append(terms, character.Term{Label: text(bonus["name"]), Value: value, Status: text(bonus["status"]), Source: &ref})
 	}
 	return terms
+}
+
+// sourceFromObject reads a source from a statistic's JSON form.
+func sourceFromObject(value Object) character.Source {
+	source := character.Source{
+		Type: character.SourceType(text(value["type"])), ID: text(value["id"]), Level: integer(value["level"], 0),
+		Name: text(value["name"]), ClassID: text(value["classId"]),
+	}
+	if ref := object(value["ref"]); ref != nil {
+		source.Ref = &character.Reference{Kind: text(ref["kind"]), ID: text(ref["id"])}
+	}
+	if acquisition := object(value["acquisition"]); acquisition != nil {
+		source.Acquisition = &character.Acquisition{ID: text(acquisition["id"]), Name: text(acquisition["name"]), ClassID: text(acquisition["classId"]), Level: integer(acquisition["level"], 0)}
+	}
+	return source
 }

@@ -16,7 +16,7 @@ type hydratedView struct {
 	Warnings []string
 }
 
-func hydrateView(decisions Object, records Records, profile *Ruleset) hydratedView {
+func hydrateView(decisions *Decisions, records Records, profile *Ruleset) hydratedView {
 	result := Hydrate(decisions, records, *profile)
 	return hydratedView{Sheet: view(result.Sheet), Warnings: result.Warnings}
 }

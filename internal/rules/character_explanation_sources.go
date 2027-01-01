@@ -9,7 +9,7 @@ import (
 // Keep the full evidence once, and link calculations to their own sources.
 // Repeating every selected record on every statistic grows with both the number
 // of features and statistics and can prevent an otherwise legal sheet saving.
-func scopeCharacterExplanationSources(input character.Inputs, decisions Object, sheet *character.Calculation, evidence []character.Evidence, explanations map[string]character.Explanation) {
+func scopeCharacterExplanationSources(input character.Inputs, decisions *Decisions, sheet *character.Calculation, evidence []character.Evidence, explanations map[string]character.Explanation) {
 	retained := map[character.Reference]bool{}
 	for _, entry := range evidence {
 		retained[entry.Reference] = true
@@ -35,9 +35,9 @@ func scopeCharacterExplanationSources(input character.Inputs, decisions Object, 
 	}
 	abilitySources := func(ability string) []character.Reference {
 		refs := []character.Reference{}
-		for _, grant := range objects(decisions["abilityGrants"]) {
-			if integer(object(grant["assign"])[ability], 0) != 0 {
-				refs = append(refs, grantSourceReference(sourceFromObject(object(grant["source"]))))
+		for _, grant := range decisions.AbilityGrants {
+			if grant.Assign[ability] != 0 {
+				refs = append(refs, grantSourceReference(grant.Source))
 			}
 		}
 		for _, term := range explanations["abilities."+ability+".score"].Terms {

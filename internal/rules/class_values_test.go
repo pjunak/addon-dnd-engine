@@ -42,7 +42,7 @@ func TestClassTableColumnsDriveConditionalSpeedAndMastery(t *testing.T) {
 	profile := syntheticRuleset(t)
 	records := classMechanicsRecords()
 	monk := func(level int, inventory ...any) Object {
-		return hydrateView(Object{"classes": []any{Object{"classId": "monk", "level": level}}, "inventory": inventory}, records, &profile).Sheet
+		return hydrateView(decisionsFrom(Object{"classes": []any{Object{"classId": "monk", "level": level}}, "inventory": inventory}), records, &profile).Sheet
 	}
 	sheet := monk(6)
 	if integer(sheet["speed"], 0) != 45 {
@@ -66,11 +66,11 @@ func TestClassTableColumnsDriveConditionalSpeedAndMastery(t *testing.T) {
 func TestGrantedCheckBonusesUseProficiencyAndAbilityRules(t *testing.T) {
 	t.Parallel()
 	profile := syntheticRuleset(t)
-	sheet := hydrateView(Object{
+	sheet := hydrateView(decisionsFrom(Object{
 		"baseStats":          Object{"CHA": 8, "WIS": 14},
 		"classes":            []any{Object{"classId": "monk", "level": 6}},
 		"skillProficiencies": []any{"insight"},
-	}, classMechanicsRecords(), &profile).Sheet
+	}), classMechanicsRecords(), &profile).Sheet
 	skills := object(sheet["skills"])
 	// Half of +3 rounds down, and only skills without proficiency qualify.
 	if integer(object(skills["perception"])["total"], 0) != 3 || integer(object(skills["insight"])["total"], 0) != 5 {
@@ -89,12 +89,12 @@ func TestFixedFeatureAbilityBonusRaisesItsCap(t *testing.T) {
 	t.Parallel()
 	profile := syntheticRuleset(t)
 	records := classMechanicsRecords()
-	decisions := Object{"baseStats": Object{"DEX": 20}, "classes": []any{Object{"classId": "monk", "level": 20}}}
+	decisions := decisionsFrom(Object{"baseStats": Object{"DEX": 20}, "classes": []any{Object{"classId": "monk", "level": 20}}})
 	sheet := hydrateView(NormalizeBuilderDecisions(decisions, records, profile), records, &profile).Sheet
 	if number(object(object(sheet["abilities"])["DEX"])["score"], 0) != 24 {
 		t.Fatalf("abilities = %+v", sheet["abilities"])
 	}
-	decisions["classes"] = []any{Object{"classId": "monk", "level": 19}}
+	decisions.Classes[0].Level = 19
 	sheet = hydrateView(NormalizeBuilderDecisions(decisions, records, profile), records, &profile).Sheet
 	if number(object(object(sheet["abilities"])["DEX"])["score"], 0) != 20 {
 		t.Fatal("the increase applied before its feature level")
@@ -108,7 +108,7 @@ func TestClassLevelHitPointsInitiativeAndSenseBonuses(t *testing.T) {
 	records.byKind["feature"]["monk-scales"] = mustJSON(Object{"kind": "feature", "id": "monk-scales", "name": "Scales", "classId": "monk", "level": 3,
 		"grants": Object{"hpPerClassLevel": 1, "initiativeBonuses": []any{Object{"addAbility": "WIS"}}, "senseBonuses": Object{"darkvision": 60}}})
 	hydrate := func(classes ...any) Object {
-		return hydrateView(Object{"baseStats": Object{"WIS": 14}, "species": "dwarf", "classes": classes}, records, &profile).Sheet
+		return hydrateView(decisionsFrom(Object{"baseStats": Object{"WIS": 14}, "species": "dwarf", "classes": classes}), records, &profile).Sheet
 	}
 	base := hydrate(Object{"classId": "monk", "level": 2}, Object{"classId": "wizard", "level": 3})
 	sheet := hydrate(Object{"classId": "monk", "level": 5}, Object{"classId": "wizard", "level": 3})
@@ -134,11 +134,11 @@ func TestWeaponMasterySlotsSumClassesAndFeatChoicesFillThem(t *testing.T) {
 		"weaponMastery": Object{"count": 3}})
 	records.byKind["feat"]["drill"] = mustJSON(Object{"kind": "feat", "id": "drill", "name": "Drill", "category": "general",
 		"grants": Object{"weaponMasterySlots": 1, "choices": []any{Object{"id": "drill-weapon", "type": "weaponMastery", "count": 1}}}})
-	decisions := Object{
+	decisions := decisionsFrom(Object{
 		"classes":        []any{Object{"classId": "monk", "level": 4}, Object{"classId": "duelist", "level": 1}},
 		"feats":          []any{"drill"},
 		"featureChoices": Object{"feat:drill:drill-weapon": "longsword"},
-	}
+	})
 	plan := view(BuilderPlan(decisions, records, profile))
 	if choice := findChoice(objects(plan["creationChoices"]), "feat:drill:drill-weapon"); choice == nil || text(choice["kind"]) != "weaponMastery" {
 		t.Fatalf("creation choices = %+v", plan["creationChoices"])

@@ -3,11 +3,11 @@ package rules
 import "github.com/pjunak/addon-dnd-engine/character"
 
 // choiceKindSpec is how a choice kind is labelled when its data has no
-// prompt, which decisions list its picks join, and which options it offers
-// when its data lists none.
+// prompt, which list its picks join, and which options it offers when its
+// data lists none.
 type choiceKindSpec struct {
 	heading  string
-	resolved string
+	resolved func(*choiceResults) *[]string
 	pool     func(Records) []string
 }
 
@@ -26,20 +26,20 @@ func catalogPool(kind string) func(Records) []string {
 // choiceKindSpecs is the table of choice kinds. Headings are labelKeys that
 // clients translate; {0} is the choice's source.
 var choiceKindSpecs = map[character.ChoiceKind]choiceKindSpec{
-	character.ChoiceSkills:         {"Skills · {0}", "skillProficiencies", skillPool},
-	character.ChoiceExpertise:      {"Expertise · {0}", "", skillPool},
-	character.ChoiceSkillExpertise: {"Expertise · {0}", "", skillPool},
-	character.ChoiceSkillUpgrade:   {"Skill or expertise · {0}", "skillUpgrades", skillPool},
-	character.ChoiceTools:          {"Tools · {0}", "toolProficiencies", nil},
-	character.ChoiceProficiencies:  {"Proficiencies · {0}", "", nil},
-	character.ChoiceWeaponMastery:  {"Weapon Mastery · {0}", "weaponMasteryChoices", catalogPool("weapon")},
-	character.ChoiceLanguages:      {"Languages · {0}", "languageProficiencies", nil},
-	character.ChoiceSavingThrows:   {"Saving throws · {0}", "saveProficiencies", nil},
-	character.ChoiceWeapons:        {"Weapon training · {0}", "weaponProficiencies", nil},
-	character.ChoiceArmor:          {"Armor training · {0}", "armorProficiencies", nil},
-	character.ChoiceResistances:    {"Damage resistance · {0}", "damageResistances", nil},
-	character.ChoiceImmunities:     {"Condition immunity · {0}", "conditionImmunities", nil},
-	character.ChoiceFeat:           {"Feat · {0}", "", catalogPool("feat")},
+	character.ChoiceSkills:         {"Skills · {0}", func(lists *choiceResults) *[]string { return &lists.SkillProficiencies }, skillPool},
+	character.ChoiceExpertise:      {"Expertise · {0}", nil, skillPool},
+	character.ChoiceSkillExpertise: {"Expertise · {0}", nil, skillPool},
+	character.ChoiceSkillUpgrade:   {"Skill or expertise · {0}", func(lists *choiceResults) *[]string { return &lists.SkillUpgrades }, skillPool},
+	character.ChoiceTools:          {"Tools · {0}", func(lists *choiceResults) *[]string { return &lists.ToolProficiencies }, nil},
+	character.ChoiceProficiencies:  {"Proficiencies · {0}", nil, nil},
+	character.ChoiceWeaponMastery:  {"Weapon Mastery · {0}", func(lists *choiceResults) *[]string { return &lists.WeaponMasteryChoices }, catalogPool("weapon")},
+	character.ChoiceLanguages:      {"Languages · {0}", func(lists *choiceResults) *[]string { return &lists.LanguageProficiencies }, nil},
+	character.ChoiceSavingThrows:   {"Saving throws · {0}", func(lists *choiceResults) *[]string { return &lists.SaveProficiencies }, nil},
+	character.ChoiceWeapons:        {"Weapon training · {0}", func(lists *choiceResults) *[]string { return &lists.WeaponProficiencies }, nil},
+	character.ChoiceArmor:          {"Armor training · {0}", func(lists *choiceResults) *[]string { return &lists.ArmorProficiencies }, nil},
+	character.ChoiceResistances:    {"Damage resistance · {0}", func(lists *choiceResults) *[]string { return &lists.DamageResistances }, nil},
+	character.ChoiceImmunities:     {"Condition immunity · {0}", func(lists *choiceResults) *[]string { return &lists.ConditionImmunities }, nil},
+	character.ChoiceFeat:           {"Feat · {0}", nil, catalogPool("feat")},
 	character.ChoiceEnumerated:     {},
 	character.ChoiceASIMode:        {},
 	character.ChoiceAbilityBudget:  {},

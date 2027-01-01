@@ -245,7 +245,7 @@ func TestMagicArmorAndShieldAddTheirBonusToTheirBase(t *testing.T) {
 	if grips := handGrips(&input.Play.Inventory[1], records); !reflect.DeepEqual(grips, []character.Grip{character.GripOne}) {
 		t.Fatal("a magic shield is held like a shield", grips)
 	}
-	decisions := Object{"inventory": []any{Object{"kind": "magic-item", "ref": "any-armor", "baseKind": "armor", "baseRef": "mail", "location": "equipped"}}}
+	decisions := decisionsFrom(Object{"inventory": []any{Object{"kind": "magic-item", "ref": "any-armor", "baseKind": "armor", "baseRef": "mail", "location": "equipped"}}})
 	if state := equippedArmor(decisions, records); state.bodyType != "heavy" {
 		t.Fatal("armor requirements do not see the base armor", state)
 	}

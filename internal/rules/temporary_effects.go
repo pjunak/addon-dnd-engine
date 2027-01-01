@@ -33,7 +33,7 @@ func TemporaryEffects(result character.Result, records Records, profile Ruleset)
 		return nil
 	}
 	calculate := func(input character.Inputs) measuredState {
-		evaluated := evaluateCharacter(input, records, profile, true)
+		evaluated := evaluateCharacter(input, records, profile, onlyValues)
 		if evaluated.Sheet.Calculation == nil {
 			return measuredState{}
 		}

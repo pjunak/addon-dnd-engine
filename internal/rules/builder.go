@@ -13,9 +13,9 @@ import (
 
 var builderModeSuffix = regexp.MustCompile(`:(ability|feat|featability)$`)
 
-func BuilderPlan(decisions Object, records Records, ruleset Ruleset) character.Plan {
+func BuilderPlan(decisions *Decisions, records Records, ruleset Ruleset) character.Plan {
 	modelBase, modelClasses := builderModel(decisions)
-	classChoices := collectClassChoices(modelClasses, object(decisions["featureChoices"]), records, ruleset)
+	classChoices := collectClassChoices(modelClasses, decisions.FeatureChoices, records, ruleset)
 	plan := character.Plan{
 		SchemaVersion: 1,
 		Edition:       ruleset.Edition,
@@ -38,7 +38,7 @@ func BuilderPlan(decisions Object, records Records, ruleset Ruleset) character.P
 			continue
 		}
 		feat := choice.Feat
-		selected := recordView(records, "feat", text(object(decisions["featureChoices"])[feat.ID]))
+		selected := recordView(records, "feat", decisions.FeatureChoices[feat.ID])
 		if object(object(selected["grants"])["abilityScoreIncrease"]) != nil {
 			feat.Ability = findAbilityChoice(plan, feat.Ability.ID, decisions, records)
 		}
@@ -46,46 +46,31 @@ func BuilderPlan(decisions Object, records Records, ruleset Ruleset) character.P
 	return plan
 }
 
-func NormalizeBuilderDecisions(decisions Object, records Records, ruleset Ruleset) Object {
-	copy := cloneObjectDeep(decisions)
+// NormalizeBuilderDecisions copies the decisions and adds what their choices
+// grant.
+func NormalizeBuilderDecisions(decisions *Decisions, records Records, ruleset Ruleset) *Decisions {
+	copy := decisions.clone()
 	plan := BuilderPlan(copy, records, ruleset)
-	manualSaves := object(copy["manualSaveProf"])
-	if manualSaves == nil {
-		manualSaves = object(copy["saveProf"])
-	}
-	copy["saveProf"] = cloneObject(manualSaves)
-	classes := make([]any, 0, len(plan.Classes))
-	for _, current := range plan.Classes {
-		classes = append(classes, Object{"classId": current.ClassID, "level": current.Level, "subclass": current.Subclass})
-	}
-	copy["classes"] = classes
-	baseStats := Object{}
-	for ability, score := range plan.BaseStats {
-		baseStats[ability] = score
-	}
-	copy["baseStats"] = baseStats
+	copy.Classes, copy.BaseStats = slices.Clone(plan.Classes), copyCounts(plan.BaseStats)
 	resolved := resolveBuilderChoices(copy, plan, records)
 	if languages := ruleset.Builder.Languages; languages != nil {
-		resolved["languageProficiencies"] = anyStrings(unique(append(slices.Clone(languages.Known), stringsOf(resolved["languageProficiencies"])...)))
+		resolved.LanguageProficiencies = unique(append(slices.Clone(languages.Known), resolved.LanguageProficiencies...))
 	}
-	for key, value := range resolved {
-		copy[key] = value
-	}
-	acquisitions := []any{}
+	copy.choiceResults = resolved
+	copy.FeatAcquisitions = []character.Source{}
 	for _, acquired := range selectedFeatAcquisitions(copy, records, plan.ClassChoices) {
 		record := recordView(records, "feat", acquired.featID)
-		source := Object{"type": "feat", "id": acquired.featID}
+		source := character.Source{Type: character.SourceFeat, ID: acquired.featID}
 		if featChoiceOwner(acquired, record) != "feat:"+acquired.featID {
-			source["name"] = firstText(record["name"], acquired.featID)
-			source["acquisition"] = Object{"id": acquired.id, "name": acquired.name, "classId": acquired.classID, "level": acquired.level}
+			source.Name = firstText(record["name"], acquired.featID)
+			source.Acquisition = &character.Acquisition{ID: acquired.id, Name: acquired.name, ClassID: acquired.classID, Level: acquired.level}
 		}
-		acquisitions = append(acquisitions, source)
+		copy.FeatAcquisitions = append(copy.FeatAcquisitions, source)
 	}
-	copy["featAcquisitions"] = acquisitions
 	applyFeatureAbilityBonuses(copy, records)
 	for _, choice := range plan.CreationChoices {
-		if choice.Default != "" && text(object(copy["featureChoices"])[choice.ID]) == "" {
-			playMap(copy, "featureChoices")[choice.ID] = choice.Default
+		if choice.Default != "" && copy.FeatureChoices[choice.ID] == "" {
+			put(&copy.FeatureChoices, choice.ID, choice.Default)
 		}
 	}
 	return copy
@@ -93,100 +78,94 @@ func NormalizeBuilderDecisions(decisions Object, records Records, ruleset Rulese
 
 // Fixed class-feature increases, such as Primal Champion, become ordinary
 // ability grants with their printed cap once the class reaches the feature.
-func applyFeatureAbilityBonuses(copy Object, records Records) {
-	features := recordCatalog(records, "feature")
-	for _, raw := range values(copy["classes"]) {
-		current := object(raw)
-		classID, level, subclass := text(current["classId"]), integer(current["level"], 1), text(current["subclass"])
-		for _, feature := range features {
+func applyFeatureAbilityBonuses(copy *Decisions, records Records) {
+	for _, current := range copy.Classes {
+		for _, feature := range acquiredFeatures(current.ClassID, current.Level, current.Subclass, records) {
 			bonus := object(object(feature["grants"])["abilityScoreBonus"])
-			if bonus == nil || text(feature["classId"]) != classID || integer(feature["level"], 0) > level ||
-				text(feature["subclassId"]) != "" && text(feature["subclassId"]) != subclass {
+			if bonus == nil {
 				continue
 			}
 			id := text(feature["id"])
-			upsertGrant(copy, "feature:"+id, Object{"type": "feature", "id": id, "level": integer(feature["level"], 1)},
-				cloneObject(object(bonus["assign"])), integer(bonus["cap"], 0))
+			copy.upsertGrant(abilityGrant{ID: "feature:" + id, Source: character.Source{Type: character.SourceFeature, ID: id, Level: integer(feature["level"], 1)},
+				Assign: wholeNumbers(object(bonus["assign"])), Cap: integer(bonus["cap"], 0)})
 		}
 	}
 }
 
-// The caller owns this decision map; character input decoding creates one.
-func applyOwnedBuilderChoice(copy, change Object, records Records, plan character.Plan) Object {
-	choiceID := text(change["choiceId"])
-	if choiceID == "" {
-		return copy
-	}
-	if object(copy["featureChoices"]) == nil {
-		copy["featureChoices"] = Object{}
-	}
-	if values(copy["abilityGrants"]) == nil {
-		copy["abilityGrants"] = []any{}
-	}
-	if descriptor := findAbilityChoice(plan, choiceID, copy, records); descriptor != nil && object(change["value"]) != nil {
-		applyAbilityGrant(copy, descriptor, object(change["value"]))
-		return copy
-	}
+// builderChoice is one saved pick: a value for a slot of a choice, or points
+// for one ability.
+type builderChoice struct {
+	ID      string
+	Slot    int
+	Value   string
+	Ability string
+	Amount  int
+}
 
-	baseID := builderModeSuffix.ReplaceAllString(choiceID, "")
+// applyBuilderChoice records a pick in the decisions. A changed advancement
+// or feat also drops the picks that belonged to the previous one.
+func applyBuilderChoice(decisions *Decisions, change builderChoice, records Records, plan character.Plan) {
+	if change.ID == "" {
+		return
+	}
+	if change.Ability != "" {
+		if descriptor := findAbilityChoice(plan, change.ID, decisions, records); descriptor != nil {
+			applyAbilityGrant(decisions, descriptor, change)
+			return
+		}
+	}
+	baseID := builderModeSuffix.ReplaceAllString(change.ID, "")
 	var descriptor *character.PlanChoice
-	choices := append(append([]character.PlanChoice{}, plan.ClassChoices...), plan.CreationChoices...)
-	for index := range choices {
-		if choices[index].ID == baseID || choices[index].ID == choiceID {
-			descriptor = &choices[index]
-			break
+	for _, choices := range [][]character.PlanChoice{plan.ClassChoices, plan.CreationChoices} {
+		for index := range choices {
+			if descriptor == nil && (choices[index].ID == baseID || choices[index].ID == change.ID) {
+				descriptor = &choices[index]
+			}
 		}
 	}
 	if descriptor == nil {
-		return copy
+		return
 	}
-	value := text(change["value"])
-	key := choiceIDForSlot(choiceID, integer(change["slot"], 0), max(1, descriptor.Count))
-	setChoiceValue(object(copy["featureChoices"]), key, value)
+	key := choiceIDForSlot(change.ID, change.Slot, max(1, descriptor.Count))
+	if change.Value == "" {
+		delete(decisions.FeatureChoices, key)
+	} else {
+		put(&decisions.FeatureChoices, key, change.Value)
+	}
 	if descriptor.Kind != character.ChoiceASIMode {
-		return copy
+		return
 	}
 	ability, feat := descriptor.Ability, descriptor.Feat
-	if choiceID == descriptor.ID {
-		if value != "asi" {
-			removeGrant(copy, ability.ID)
+	if change.ID == descriptor.ID {
+		if change.Value != "asi" {
+			decisions.removeGrant(ability.ID)
 		}
-		if value != "feat" {
-			delete(object(copy["featureChoices"]), feat.ID)
-			removeGrant(copy, feat.Ability.ID)
+		if change.Value != "feat" {
+			delete(decisions.FeatureChoices, feat.ID)
+			decisions.removeGrant(feat.Ability.ID)
 		}
-		return copy
+		return
 	}
-	if choiceID == feat.ID {
-		removeGrant(copy, feat.Ability.ID)
-		selectedFeat := recordView(records, "feat", value)
+	if change.ID == feat.ID {
+		decisions.removeGrant(feat.Ability.ID)
+		selectedFeat := recordView(records, "feat", change.Value)
 		increase := object(object(selectedFeat["grants"])["abilityScoreIncrease"])
-		eligible := FeatASIFrom(increase)
-		if increase != nil && len(eligible) == 1 {
-			upsertGrant(copy, feat.Ability.ID, Object{"type": "feat"},
-				Object{eligible[0]: max(1, integer(increase["amount"], 1))},
-				builderAbilityCap(selectedFeat, *descriptor))
+		if eligible := FeatASIFrom(increase); increase != nil && len(eligible) == 1 {
+			decisions.upsertGrant(abilityGrant{ID: feat.Ability.ID, Source: character.Source{Type: character.SourceFeat},
+				Assign: map[string]int{eligible[0]: max(1, integer(increase["amount"], 1))},
+				Cap:    builderAbilityCap(selectedFeat, *descriptor)})
 		}
 	}
-	return copy
 }
 
-func builderModel(source Object) (map[string]int, []character.PlanClass) {
-	classes := []character.PlanClass{}
-	for _, current := range objects(source["classes"]) {
-		classes = append(classes, character.PlanClass{ClassID: text(current["classId"]), Level: integer(current["level"], 0), Subclass: text(current["subclass"])})
+func builderModel(source *Decisions) (map[string]int, []character.PlanClass) {
+	if len(source.Classes) == 0 {
+		return copyCounts(source.BaseStats), []character.PlanClass{{Level: 1}}
 	}
-	if len(classes) == 0 {
-		classes = []character.PlanClass{{Level: 1}}
-	}
-	base := map[string]int{}
-	for ability, score := range object(source["baseStats"]) {
-		base[ability] = integer(score, 0)
-	}
-	return base, classes
+	return copyCounts(source.BaseStats), slices.Clone(source.Classes)
 }
 
-func collectClassChoices(classes []character.PlanClass, selections Object, records Records, ruleset Ruleset) []character.PlanChoice {
+func collectClassChoices(classes []character.PlanClass, selections map[string]string, records Records, ruleset Ruleset) []character.PlanChoice {
 	result := make([]character.PlanChoice, 0)
 	masteryEnabled := ruleset.Capabilities.WeaponMastery != nil && *ruleset.Capabilities.WeaponMastery
 	advancement := ruleset.Builder.AbilityScoreAdvancement
@@ -225,11 +204,7 @@ func collectClassChoices(classes []character.PlanClass, selections Object, recor
 			fallbackLevel: integer(subclass["subclassLevel"], classSubclassLevel(record)), records: records, masteryEnabled: masteryEnabled, selections: selections, overrides: overrides,
 		}
 		appendRecordChoices(&result, subclass["grants"], context)
-		for _, feature := range recordCatalog(records, "feature") {
-			if text(feature["classId"]) != classID || text(feature["category"]) != "" || integer(feature["level"], 0) > classLevel ||
-				text(feature["subclassId"]) != "" && text(feature["subclassId"]) != subclassID {
-				continue
-			}
+		for _, feature := range acquiredFeatures(classID, classLevel, subclassID, records) {
 			appendRecordChoices(&result, feature["grants"], choiceContext{
 				owner: text(feature["id"]), classID: classID, classLevel: classLevel, sourceType: character.SourceFeature,
 				fallbackLevel: integer(feature["level"], 1), records: records, masteryEnabled: masteryEnabled, selections: selections, overrides: overrides,
@@ -297,7 +272,7 @@ type choiceContext struct {
 	classLevel, fallbackLevel int
 	records                   Records
 	masteryEnabled            bool
-	selections                Object
+	selections                map[string]string
 	// multiplier scales the slot counts of a repeatable option's own choices.
 	multiplier int
 	// overrides replace option limits of the class's choices by choice ID.
@@ -332,11 +307,7 @@ func classChoiceOverrides(classID string, classLevel int, subclassID string, sub
 	if subclass != nil && classLevel >= integer(subclass["subclassLevel"], 1) {
 		add(object(subclass["grants"]))
 	}
-	for _, feature := range recordCatalog(records, "feature") {
-		if text(feature["classId"]) != classID || text(feature["category"]) != "" || integer(feature["level"], 0) > classLevel ||
-			text(feature["subclassId"]) != "" && text(feature["subclassId"]) != subclassID {
-			continue
-		}
+	for _, feature := range acquiredFeatures(classID, classLevel, subclassID, records) {
 		add(object(feature["grants"]))
 	}
 	return overrides
@@ -405,7 +376,7 @@ func copyChoiceFields(descriptor *character.PlanChoice, choice Object) {
 	descriptor.OptionKind = text(choice["optionKind"])
 }
 
-func collectOriginChoices(source Object, records Records) []character.PlanChoice {
+func collectOriginChoices(source *Decisions, records Records) []character.PlanChoice {
 	result := make([]character.PlanChoice, 0)
 	for _, origin := range selectedOrigins(source, records) {
 		record, typeID := origin.record, origin.kind
@@ -438,7 +409,7 @@ func collectOriginChoices(source Object, records Records) []character.PlanChoice
 	return result
 }
 
-func collectCreationChoices(source Object, records Records, classChoices []character.PlanChoice) []character.PlanChoice {
+func collectCreationChoices(source *Decisions, records Records, classChoices []character.PlanChoice) []character.PlanChoice {
 	result := collectOriginChoices(source, records)
 	seen := map[string]bool{}
 	for _, acquired := range selectedFeatAcquisitions(source, records, classChoices) {
@@ -452,7 +423,7 @@ func collectCreationChoices(source Object, records Records, classChoices []chara
 	return result
 }
 
-func collectCreationAbilityChoices(source Object, records Records, ruleset Ruleset) []character.PlanChoice {
+func collectCreationAbilityChoices(source *Decisions, records Records, ruleset Ruleset) []character.PlanChoice {
 	result := make([]character.PlanChoice, 0)
 	for _, origin := range selectedOrigins(source, records) {
 		config := originGrantPolicy(ruleset.Builder.BackgroundAbilityGrant)
@@ -485,86 +456,72 @@ func (origin characterOrigin) source() character.Source {
 	return character.Source{Type: origin.kind, ID: text(origin.record["id"]), Level: 1}
 }
 
-func selectedOrigins(source Object, records Records) []characterOrigin {
+func selectedOrigins(source *Decisions, records Records) []characterOrigin {
 	result := make([]characterOrigin, 0, 2)
-	if record := recordByID(records, "background", text(source["background"])); record != nil {
+	if record := recordByID(records, "background", source.Background); record != nil {
 		result = append(result, characterOrigin{character.SourceBackground, record})
 	}
-	if record := recordByID(records, "species", text(source["species"])); record != nil {
+	if record := recordByID(records, "species", source.Species); record != nil {
 		result = append(result, characterOrigin{character.SourceSpecies, record})
 	}
 	return result
 }
 
-func resolveBuilderChoices(source Object, plan character.Plan, records Records) Object {
-	resolved := Object{
-		"skillProficiencies": []any{}, "toolProficiencies": []any{}, "skillExpertise": Object{}, "skillUpgrades": []any{},
-		"feats": []any{}, "weaponMasteryChoices": []any{}, "languageProficiencies": []any{},
-		"saveProficiencies": []any{}, "weaponProficiencies": []any{}, "armorProficiencies": []any{},
-		"damageResistances": []any{}, "conditionImmunities": []any{},
-	}
+func resolveBuilderChoices(source *Decisions, plan character.Plan, records Records) choiceResults {
+	resolved := choiceResults{}
 	featIDs := make([]string, 0)
 	for _, origin := range selectedOrigins(source, records) {
 		featIDs = append(featIDs, text(origin.record["originFeat"]))
 	}
-	for _, raw := range values(source["feats"]) {
-		if id, ok := raw.(string); ok {
-			featIDs = append(featIDs, id)
-		} else {
-			featIDs = append(featIDs, firstText(object(raw)["featId"], object(raw)["id"]))
-		}
-	}
-	for _, feat := range objects(source["extraFeats"]) {
-		featIDs = append(featIDs, text(feat["featId"]))
+	featIDs = append(featIDs, source.Feats...)
+	for _, feat := range source.ExtraFeats {
+		featIDs = append(featIDs, feat.FeatID)
 	}
 	for _, choice := range append(append([]character.PlanChoice{}, plan.ClassChoices...), plan.CreationChoices...) {
 		selected := choiceValues(source, choice)
 		switch choice.Kind {
 		case character.ChoiceProficiencies:
 			for _, value := range selected {
-				if strings.HasPrefix(value, "skill:") {
-					appendResolved(resolved, "skillProficiencies", strings.TrimPrefix(value, "skill:"))
-				} else if strings.HasPrefix(value, "tool:") {
-					appendResolved(resolved, "toolProficiencies", strings.TrimPrefix(value, "tool:"))
+				if skill, ok := strings.CutPrefix(value, "skill:"); ok {
+					resolved.SkillProficiencies = append(resolved.SkillProficiencies, skill)
+				} else if tool, ok := strings.CutPrefix(value, "tool:"); ok {
+					resolved.ToolProficiencies = append(resolved.ToolProficiencies, tool)
 				}
 			}
 		case character.ChoiceExpertise:
 			for _, value := range selected {
-				object(resolved["skillExpertise"])[value] = true
+				put(&resolved.SkillExpertise, value, true)
 			}
 		case character.ChoiceSkillExpertise:
 			for _, value := range selected {
-				appendResolved(resolved, "skillProficiencies", value)
-				object(resolved["skillExpertise"])[value] = true
+				resolved.SkillProficiencies = append(resolved.SkillProficiencies, value)
+				put(&resolved.SkillExpertise, value, true)
 			}
 		case character.ChoiceFeat:
 			featIDs = append(featIDs, selected...)
 		case character.ChoiceASIMode:
-			if text(object(source["featureChoices"])[choice.ID]) == "feat" {
-				featIDs = append(featIDs, text(object(source["featureChoices"])[choice.Feat.ID]))
+			if source.FeatureChoices[choice.ID] == "feat" {
+				featIDs = append(featIDs, source.FeatureChoices[choice.Feat.ID])
 			}
 		case character.ChoiceSkills, character.ChoiceTools, character.ChoiceSkillUpgrade, character.ChoiceLanguages,
 			character.ChoiceSavingThrows, character.ChoiceWeapons, character.ChoiceArmor, character.ChoiceResistances,
 			character.ChoiceImmunities, character.ChoiceWeaponMastery:
-			appendResolved(resolved, choiceKindSpecs[choice.Kind].resolved, selected...)
+			list := choiceKindSpecs[choice.Kind].resolved(&resolved)
+			*list = append(*list, selected...)
 		case character.ChoiceEnumerated, character.ChoiceAbilityBudget, character.ChoiceSize:
 		}
 	}
-	for key, raw := range resolved {
-		if selected := stringsOf(raw); selected != nil {
-			resolved[key] = anyStrings(unique(selected))
+	for _, spec := range choiceKindSpecs {
+		if spec.resolved != nil {
+			list := spec.resolved(&resolved)
+			*list = unique(*list)
 		}
 	}
-	featValues := make([]any, 0)
-	for _, id := range unique(featIDs) {
-		featValues = append(featValues, Object{"featId": id})
-	}
-	resolved["feats"] = featValues
+	resolved.Feats = unique(featIDs)
 	return resolved
 }
 
-func choiceValues(source Object, choice character.PlanChoice) []string {
-	choices := object(source["featureChoices"])
+func choiceValues(source *Decisions, choice character.PlanChoice) []string {
 	count := max(1, choice.Count)
 	result := make([]string, 0, count)
 	for index := 0; index < count; index++ {
@@ -572,7 +529,7 @@ func choiceValues(source Object, choice character.PlanChoice) []string {
 		if count > 1 {
 			key += "#" + jsonNumber(index)
 		}
-		value := text(choices[key])
+		value := source.FeatureChoices[key]
 		if index == 0 && value == "" {
 			value = choice.Default
 		}
@@ -606,7 +563,7 @@ func sourceLevelOf(choice Object, fallback int) int {
 	return fallback
 }
 
-func findAbilityChoice(plan character.Plan, id string, source Object, records Records) *character.PlanChoice {
+func findAbilityChoice(plan character.Plan, id string, source *Decisions, records Records) *character.PlanChoice {
 	for index := range plan.CreationAbilityChoices {
 		if plan.CreationAbilityChoices[index].ID == id {
 			choice := plan.CreationAbilityChoices[index]
@@ -623,7 +580,7 @@ func findAbilityChoice(plan character.Plan, id string, source Object, records Re
 			return &result
 		}
 		if choice.Feat.Ability != nil && choice.Feat.Ability.ID == id {
-			featID := text(object(source["featureChoices"])[choice.Feat.ID])
+			featID := source.FeatureChoices[choice.Feat.ID]
 			selected := recordView(records, "feat", featID)
 			increase := object(object(selected["grants"])["abilityScoreIncrease"])
 			if increase == nil || len(FeatASIFrom(increase)) == 0 {
@@ -640,19 +597,17 @@ func findAbilityChoice(plan character.Plan, id string, source Object, records Re
 	return nil
 }
 
-func applyAbilityGrant(copy Object, descriptor *character.PlanChoice, value Object) {
-	ability := text(value["ability"])
-	if descriptor.Eligible != nil && !contains(descriptor.Eligible, ability) {
+func applyAbilityGrant(decisions *Decisions, descriptor *character.PlanChoice, change builderChoice) {
+	if descriptor.Eligible != nil && !contains(descriptor.Eligible, change.Ability) {
 		return
 	}
-	var existing Object
-	for _, grant := range objects(copy["abilityGrants"]) {
-		if text(grant["id"]) == descriptor.ID {
-			existing = grant
+	assign := map[string]int{}
+	for _, grant := range decisions.AbilityGrants {
+		if grant.ID == descriptor.ID {
+			assign = copyCounts(grant.Assign)
 			break
 		}
 	}
-	assign := cloneObject(object(existing["assign"]))
 	budget := max(1, descriptor.Budget)
 	perAbilityMax := budget
 	if descriptor.PerAbilityMax != 0 {
@@ -660,21 +615,20 @@ func applyAbilityGrant(copy Object, descriptor *character.PlanChoice, value Obje
 	}
 	others := 0
 	for _, current := range Abilities {
-		if current != ability {
-			others += max(0, integer(assign[current], 0))
+		if current != change.Ability {
+			others += max(0, assign[current])
 		}
 	}
-	amount := max(0, min(perAbilityMax, min(budget-others, integer(value["amount"], 0))))
-	if amount > 0 {
-		assign[ability] = amount
+	if amount := max(0, min(perAbilityMax, min(budget-others, change.Amount))); amount > 0 {
+		assign[change.Ability] = amount
 	} else {
-		delete(assign, ability)
+		delete(assign, change.Ability)
 	}
-	source := Object{"type": "ability"}
+	source := character.Source{Type: "ability"}
 	if descriptor.Source != nil {
-		source = toObject(descriptor.Source)
+		source = *descriptor.Source
 	}
-	upsertGrant(copy, descriptor.ID, source, assign, descriptor.Cap)
+	decisions.upsertGrant(abilityGrant{ID: descriptor.ID, Source: source, Assign: assign, Cap: descriptor.Cap})
 }
 
 func builderAbilityCap(feat Object, descriptor character.PlanChoice) int {
@@ -695,34 +649,17 @@ func choiceIDForSlot(id string, slot, count int) string {
 	return id
 }
 
-func setChoiceValue(choices Object, key, value string) {
-	if value == "" {
-		delete(choices, key)
-	} else {
-		choices[key] = value
-	}
+func (decisions *Decisions) removeGrant(id string) {
+	decisions.AbilityGrants = slices.DeleteFunc(slices.Clone(decisions.AbilityGrants), func(grant abilityGrant) bool { return grant.ID == id })
 }
 
-func removeGrant(copy Object, id string) {
-	result := make([]any, 0)
-	for _, grant := range objects(copy["abilityGrants"]) {
-		if text(grant["id"]) != id {
-			result = append(result, grant)
-		}
+// upsertGrant replaces the grant of the same ID; one that raises nothing is
+// only removed.
+func (decisions *Decisions) upsertGrant(grant abilityGrant) {
+	decisions.removeGrant(grant.ID)
+	if len(grant.Assign) > 0 {
+		decisions.AbilityGrants = append(decisions.AbilityGrants, grant)
 	}
-	copy["abilityGrants"] = result
-}
-
-func upsertGrant(copy Object, id string, source, assign Object, capValue int) {
-	removeGrant(copy, id)
-	if len(assign) == 0 {
-		return
-	}
-	grant := Object{"id": id, "source": source, "assign": assign}
-	if capValue > 0 {
-		grant["cap"] = capValue
-	}
-	copy["abilityGrants"] = append(values(copy["abilityGrants"]), grant)
 }
 
 func originGrantPolicy(body json.RawMessage) *OriginAbilityGrant {
@@ -734,10 +671,6 @@ func originGrantPolicy(body json.RawMessage) *OriginAbilityGrant {
 		return nil
 	}
 	return &policy
-}
-
-func appendResolved(result Object, key string, additions ...string) {
-	result[key] = append(values(result[key]), anyStrings(additions)...)
 }
 
 func cloneObjectDeep(source Object) Object {

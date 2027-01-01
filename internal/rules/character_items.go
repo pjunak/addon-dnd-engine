@@ -76,9 +76,9 @@ func characterItemName(item character.Item, record Object) string {
 // whose record declares valid grants, as {source, grants, active}.
 // The source is {type: "item", id: <instance>, name, ref}. An inactive item
 // keeps only its resources, so its spent uses stay listed and recover on rests.
-func characterItemGrantSources(input character.Inputs, records Records) []any {
+func characterItemGrantSources(input character.Inputs, records Records) []itemGrant {
 	active := activeCharacterItems(input, records)
-	result := []any{}
+	result := []itemGrant{}
 	for _, item := range input.Play.Inventory {
 		if item.Reference == nil || item.Reference.Kind != "magic-item" {
 			continue
@@ -97,8 +97,9 @@ func characterItemGrantSources(input character.Inputs, records Records) []any {
 			}
 			grants = Object{"resources": grants["resources"]}
 		}
-		source := Object{"type": "item", "id": item.ID, "name": characterItemName(item, record), "ref": Object{"kind": item.Reference.Kind, "id": item.Reference.ID}}
-		result = append(result, Object{"source": source, "grants": grants, "active": active[item.ID]})
+		source := character.Source{Type: character.SourceItem, ID: item.ID, Name: characterItemName(item, record),
+			Ref: &character.Reference{Kind: item.Reference.Kind, ID: item.Reference.ID}}
+		result = append(result, itemGrant{Source: source, Grants: grants, Active: active[item.ID]})
 	}
 	return result
 }

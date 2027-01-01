@@ -132,9 +132,9 @@ func TestChargesCastSpellsAndReturnAtDawn(t *testing.T) {
 	if at < 0 || result.Sheet.Resources[at].Recharge[0] != (character.Recharge{On: character.RechargeDawn, Amount: character.RechargeAmount{Roll: "1d6+1"}}) {
 		t.Fatal("the charges say how they return", result.Sheet.Resources)
 	}
-	decisions := Object{"resourceUses": Object{"item:wand:charges": 3}}
+	decisions := decisionsFrom(Object{"resourceUses": Object{"item:wand:charges": 3}})
 	applyRest(decisions, result.Sheet.Calculation, character.RestLong)
-	if remaining := object(decisions["resourceUses"])["item:wand:charges"]; remaining != 3 {
+	if remaining := decisions.ResourceUses["item:wand:charges"]; remaining != 3 {
 		t.Fatal("a rest is not dawn", remaining)
 	}
 }

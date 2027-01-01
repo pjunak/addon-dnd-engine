@@ -21,7 +21,7 @@ type spellGrantOptions struct {
 }
 
 func hydrateSpellGrants(
-	decisions Object,
+	decisions *Decisions,
 	sheet *character.Calculation,
 	classes []resolvedClass,
 	feats []Object,
@@ -32,9 +32,6 @@ func hydrateSpellGrants(
 	pendingChoices := make([]character.SpellChoice, 0)
 	castingChoices := make([]character.CastingAbilityChoice, 0)
 	castingKeys := make(map[string]struct{})
-	grantChoices := object(decisions["grantChoices"])
-	grantCastingAbilities := object(decisions["grantCastingAbilities"])
-	featureChoices := object(decisions["featureChoices"])
 
 	castingAbilityFor := func(source character.Source, sourceGrants Object) string {
 		grants := sourceGrants
@@ -55,19 +52,19 @@ func hydrateSpellGrants(
 			return fixed
 		}
 		if truth(declaration["fromAbilityScoreIncrease"]) {
-			for _, grant := range objects(decisions["abilityGrants"]) {
-				if text(object(grant["source"])["type"]) != "feat" {
+			for _, grant := range decisions.AbilityGrants {
+				if grant.Source.Type != character.SourceFeat {
 					continue
 				}
-				choiceID := text(grant["id"])
+				choiceID := grant.ID
 				if strings.HasSuffix(choiceID, ":featability") {
 					choiceID = strings.TrimSuffix(choiceID, ":featability") + ":feat"
 				}
-				if text(featureChoices[choiceID]) != source.ID || source.Acquisition != nil && source.Acquisition.ID != choiceID {
+				if decisions.FeatureChoices[choiceID] != source.ID || source.Acquisition != nil && source.Acquisition.ID != choiceID {
 					continue
 				}
 				for _, ability := range Abilities {
-					if integer(object(grant["assign"])[ability], 0) > 0 {
+					if grant.Assign[ability] > 0 {
 						return ability
 					}
 				}
@@ -77,7 +74,7 @@ func hydrateSpellGrants(
 		options := stringsOf(declaration["choose"])
 		localID := firstText(declaration["id"], "casting-ability")
 		key := grantOwner(source) + ":" + localID
-		selected := text(grantCastingAbilities[key])
+		selected := decisions.GrantCastingAbilities[key]
 		if !contains(options, selected) {
 			selected = ""
 		}
@@ -176,11 +173,10 @@ func hydrateSpellGrants(
 		if count == 1 && text(spell["free"]) != "" {
 			options.resourceKey = "charge:" + key
 		}
-		picked := stringsOf(grantChoices[key])
+		picked, explicitlySelected := decisions.GrantChoices[key]
 		if len(picked) > count {
 			picked = picked[:count]
 		}
-		_, explicitlySelected := grantChoices[key]
 		if len(picked) == 0 && !explicitlySelected && text(spell["default"]) != "" {
 			picked = []string{text(spell["default"])}
 		}

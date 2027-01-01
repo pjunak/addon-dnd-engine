@@ -3,6 +3,7 @@ package rules
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/pjunak/addon-dnd-engine/character"
@@ -10,7 +11,7 @@ import (
 
 func TestBuilderGuidanceLabelsOptionsAndCountsValidChoices(t *testing.T) {
 	records, profile := syntheticRecords(), syntheticRuleset(t)
-	state := Object{"classes": []any{Object{"classId": "wizard", "level": 5}}, "baseStats": Object{"STR": 8, "DEX": 15, "CON": 15, "INT": 15, "WIS": 8, "CHA": 8}, "species": "dwarf", "background": "acolyte", "featureChoices": Object{"study#0": "wizard-scholar", "study#1": "wizard-scholar"}}
+	state := decisionsFrom(Object{"classes": []any{Object{"classId": "wizard", "level": 5}}, "baseStats": Object{"STR": 8, "DEX": 15, "CON": 15, "INT": 15, "WIS": 8, "CHA": 8}, "species": "dwarf", "background": "acolyte", "featureChoices": Object{"study#0": "wizard-scholar", "study#1": "wizard-scholar"}})
 	plan := BuilderPlan(state, records, profile)
 	plan.ClassChoices = append(plan.ClassChoices, decodeAs[character.PlanChoice](Object{"id": "study", "kind": "enumerated", "classId": "wizard", "count": 2, "from": []any{"wizard-scholar", "wizard-arcane-recovery"}, "source": Object{"level": 2}}))
 	before, _ := json.Marshal(state)
@@ -45,7 +46,7 @@ func TestBuilderGuidanceLabelsOptionsAndCountsValidChoices(t *testing.T) {
 
 func TestBuilderGuidanceRequiresAllocatedFeatAbilities(t *testing.T) {
 	records, profile := syntheticRecords(), syntheticRuleset(t)
-	state := Object{"classes": []any{Object{"classId": "fighter", "level": 19}}, "featureChoices": Object{"asi:fighter:19": "feat", "asi:fighter:19:feat": "boon-of-fortitude"}}
+	state := decisionsFrom(Object{"classes": []any{Object{"classId": "fighter", "level": 19}}, "featureChoices": Object{"asi:fighter:19": "feat", "asi:fighter:19:feat": "boon-of-fortitude"}})
 	plan := BuilderPlan(state, records, profile)
 	result := BuilderGuidance(state, plan, records, profile)
 	if result.Choices["asi:fighter:19"].Done {
@@ -60,23 +61,19 @@ func TestBuilderGuidanceRequiresAllocatedFeatAbilities(t *testing.T) {
 
 func TestPlayDoesNotPromoteDerivedFeatsToManualFeats(t *testing.T) {
 	records, profile := syntheticRecords(), syntheticRuleset(t)
-	for _, manual := range []any{nil, []any{Object{"featId": "adaptable", "note": "authored"}}} {
-		state := Object{"classes": []any{Object{"classId": "wizard", "level": 5}}, "extraFeats": []any{Object{"id": "reward", "featId": "guardian", "sourceNote": "earned"}}}
-		if manual != nil {
-			state["feats"] = manual
-		}
+	for _, manual := range [][]string{nil, {"adaptable"}} {
+		state := decisionsFrom(Object{"classes": []any{Object{"classId": "wizard", "level": 5}}, "extraFeats": []any{Object{"id": "reward", "featId": "guardian"}}})
+		state.Feats = manual
 		next, err := applyPlayFixture(state, Object{"operation": "rest", "rest": "short"}, records, profile)
 		if err != nil {
 			t.Fatal(err)
 		}
-		actual, _ := json.Marshal(next["feats"])
-		expected, _ := json.Marshal(manual)
-		if string(actual) != string(expected) {
-			t.Fatalf("Authored feats changed: %+v", next["feats"])
+		if !slices.Equal(next.Feats, manual) {
+			t.Fatalf("Authored feats changed: %+v", next.Feats)
 		}
-		next["extraFeats"] = []any{}
+		next.ExtraFeats = nil
 		normalized := NormalizeBuilderDecisions(next, records, profile)
-		if findFeat(values(normalized["feats"]), "guardian") != nil {
+		if contains(normalized.Feats, "guardian") {
 			t.Fatal("Removed reward survived through calculated feat cache")
 		}
 	}
@@ -84,7 +81,7 @@ func TestPlayDoesNotPromoteDerivedFeatsToManualFeats(t *testing.T) {
 
 func TestBuilderSkillSpellingsCalculateWithoutRewritingAuthoredKeys(t *testing.T) {
 	records, profile := syntheticRecords(), syntheticRuleset(t)
-	state := Object{"classes": []any{Object{"classId": "fighter", "level": 5}}, "baseStats": Object{"WIS": 12, "DEX": 14}, "skillProficiencies": []any{"animal-handling", "sleight of hand"}, "skillExpertise": Object{"animal_handling": true}}
+	state := decisionsFrom(Object{"classes": []any{Object{"classId": "fighter", "level": 5}}, "baseStats": Object{"WIS": 12, "DEX": 14}, "skillProficiencies": []any{"animal-handling", "sleight of hand"}, "skillExpertise": Object{"animal_handling": true}})
 	before, _ := json.Marshal(state)
 	sheet := Hydrate(state, records, profile).Sheet
 	animal := sheet.Skills["animalHandling"]
@@ -103,7 +100,7 @@ func TestBuilderSkillSpellingsCalculateWithoutRewritingAuthoredKeys(t *testing.T
 
 func TestBuilderGuidanceIncludesRequiredClassSpellSelections(t *testing.T) {
 	records, profile := syntheticRecords(), syntheticRuleset(t)
-	state := Object{"classes": []any{Object{"classId": "wizard", "level": 5}}}
+	state := decisionsFrom(Object{"classes": []any{Object{"classId": "wizard", "level": 5}}})
 	result := BuilderGuidance(state, BuilderPlan(state, records, profile), records, profile)
 	targets := map[string]Object{}
 	for _, issue := range objects(objects(view(result)["sections"])[2]["issues"]) {
@@ -136,7 +133,7 @@ func TestBuilderChoiceHeadingsNameWhatIsChosenAndItsSource(t *testing.T) {
 		{Object{"id": "ranger-weapon-mastery-weapons", "kind": "weaponMastery", "classId": "ranger", "source": Object{"type": "feature", "id": "ranger-weapon-mastery"}}, "Weapon Mastery · Ranger"},
 		{Object{"id": "asi:hb.knight:4", "kind": "asiMode", "classId": "hb.knight", "level": 4, "feat": Object{"id": "asi:hb.knight:4:feat"}}, "Sworn Knight level 4 advancement"},
 	} {
-		entry := builderChoiceGuidance(Object{}, decodeAs[character.PlanChoice](test.choice), &character.Calculation{}, records, []character.Option{})
+		entry := builderChoiceGuidance(decisionsFrom(Object{}), decodeAs[character.PlanChoice](test.choice), &character.Calculation{}, records, []character.Option{})
 		if entry.Label != test.label {
 			t.Errorf("%s heading = %q, want %q", text(test.choice["id"]), entry.Label, test.label)
 		}
@@ -154,7 +151,7 @@ func TestGrantGuidanceNamesSourcesByTheirRecords(t *testing.T) {
 		"castingAbility": Object{"choose": []any{"INT", "CHA"}},
 		"spells":         []any{Object{"id": "touched-spell", "choose": 1, "spellLevel": 1, "from": Object{"school": []any{"Abjuration"}}, "free": "1/long"}},
 	}})
-	state := Object{"classes": []any{Object{"classId": "wizard", "level": 1}}, "species": "hb.emberkin", "lineage": "ember", "feats": []any{Object{"featId": "hb.fire-touched"}}}
+	state := decisionsFrom(Object{"classes": []any{Object{"classId": "wizard", "level": 1}}, "species": "hb.emberkin", "lineage": "ember", "feats": []any{Object{"featId": "hb.fire-touched"}}})
 	labels := map[string]string{}
 	for _, issue := range objects(objects(view(BuilderGuidance(state, BuilderPlan(state, records, profile), records, profile))["sections"])[2]["issues"]) {
 		labels[text(issue["id"])] = text(issue["label"])

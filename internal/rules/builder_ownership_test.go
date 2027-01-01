@@ -35,9 +35,9 @@ func TestBuilderResultsDoNotExposeBorrowedRecordsOrCallerDecisions(t *testing.T)
 		run  func(Records) Object
 	}{
 		{"plan", func(source Records) Object { return view(BuilderPlan(decisions, source, profile)) }},
-		{"normalize", func(source Records) Object { return NormalizeBuilderDecisions(decisions, source, profile) }},
+		{"normalize", func(source Records) Object { return view(NormalizeBuilderDecisions(decisions, source, profile)) }},
 		{"choose", func(source Records) Object {
-			return ApplyBuilderChoice(decisions, Object{"choiceId": "asi:explorer:4:feat", "value": "training-01"}, source, profile)
+			return view(ApplyBuilderChoice(decisions, Object{"choiceId": "asi:explorer:4:feat", "value": "training-01"}, source, profile))
 		}},
 	}
 	for _, operation := range operations {

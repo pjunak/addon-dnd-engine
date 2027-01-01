@@ -115,6 +115,8 @@ func armorRequirementMet(raw any, armor armorState) bool {
 			met = met && (!truth(value) || armor.bodyType == "")
 		case "noShield":
 			met = met && (!truth(value) || !armor.shield)
+		case "armorTypes":
+			met = met && armor.bodyType != "" && contains(stringsOf(value), armor.bodyType)
 		case "notArmorTypes":
 			met = met && len(stringsOf(value)) > 0 && !contains(stringsOf(value), armor.bodyType)
 		default:

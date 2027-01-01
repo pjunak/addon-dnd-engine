@@ -484,6 +484,7 @@ type Attack struct {
 	Damage          string          `json:"damage"`
 	VersatileDamage *string         `json:"versatileDamage"`
 	DamageType      string          `json:"damageType"`
+	ExtraDamage     []ExtraDamage   `json:"extraDamage,omitempty"`
 	Properties      []string        `json:"properties"`
 	Mastery         string          `json:"mastery"`
 	MasteryActive   bool            `json:"masteryActive"`
@@ -497,6 +498,14 @@ type Attack struct {
 	Reach           int             `json:"reach,omitempty"`
 	Range           *WeaponRange    `json:"range,omitempty"`
 	Modifiers       []AttackApplied `json:"modifiers,omitempty"`
+}
+
+// ExtraDamage is damage a magic weapon's hit adds beside its own. When is the
+// condition in words; without it every hit adds the damage.
+type ExtraDamage struct {
+	Damage     string `json:"damage"`
+	DamageType string `json:"damageType"`
+	When       string `json:"when,omitempty"`
 }
 
 type WeaponRange struct {

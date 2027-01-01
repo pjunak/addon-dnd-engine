@@ -65,11 +65,13 @@ type attackSubject struct {
 }
 
 // attackItem is the magic item an attack with a base weapon is made with: the
-// row takes its name, and its bonus adds to attack and damage rolls.
+// row takes its name, its bonus adds to attack and damage rolls, and its hits
+// add the extra damage.
 type attackItem struct {
-	name   string
-	bonus  int
-	source character.Source
+	name        string
+	bonus       int
+	extraDamage []character.ExtraDamage
+	source      character.Source
 }
 
 // attackFilterMatches tests one match entry; every listed condition must hold.
@@ -309,6 +311,12 @@ func attackRow(subject attackSubject, context attackContext) character.Attack {
 	}
 	if unarmed {
 		row.Ref = ""
+	}
+	if subject.item != nil {
+		for _, extra := range subject.item.extraDamage {
+			extra.DamageType = firstText(extra.DamageType, row.DamageType)
+			row.ExtraDamage = append(row.ExtraDamage, extra)
+		}
 	}
 	if feature {
 		row.FeatureAttack, row.Source = subject.featureID, subject.source

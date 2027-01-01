@@ -322,6 +322,12 @@
         "damageType": {
           "type": "string"
         },
+        "extraDamage": {
+          "items": {
+            "$ref": "#/$defs/ExtraDamage"
+          },
+          "type": "array"
+        },
         "featureAttack": {
           "type": "string"
         },
@@ -1559,6 +1565,25 @@
         "value",
         "terms",
         "sources"
+      ],
+      "type": "object"
+    },
+    "ExtraDamage": {
+      "additionalProperties": false,
+      "properties": {
+        "damage": {
+          "type": "string"
+        },
+        "damageType": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "damage",
+        "damageType"
       ],
       "type": "object"
     },

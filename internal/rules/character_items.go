@@ -2,11 +2,13 @@ package rules
 
 import (
 	"encoding/json"
-	"github.com/pjunak/addon-dnd-engine/character"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/pjunak/addon-dnd-engine/character"
 )
 
 type characterEffectSource struct {
@@ -226,8 +228,26 @@ func characterItemGrants(record Object, records Records) (Object, bool) {
 			valid = itemGrantEntries(value, "id", func(spell Object) bool { return validItemSpell(spell, keys, records) })
 		case "activations":
 			valid = itemGrantEntries(value, "id", validItemActivation)
-		case "resistances", "damageImmunities", "conditionImmunities":
+		case "resistances", "damageImmunities", "conditionImmunities", "languages":
 			valid = itemTexts(value, 100)
+		case "speeds":
+			valid = itemDistances(value, func(key string, distance any) bool {
+				return slices.Contains(character.MovementModes(), character.MovementMode(key)) && (distance == "speed" || itemWhole(distance, 1, 1000))
+			})
+		case "senses", "senseBonuses":
+			valid = itemDistances(value, func(key string, distance any) bool {
+				return itemLocalID(key) && itemWhole(distance, 1, 1000)
+			})
+		case "acBonuses":
+			valid = itemGrantEntries(value, "", func(bonus Object) bool {
+				return onlyKeys(bonus, "add", "requires") && itemWhole(bonus["add"], 1, 10) && validItemArmorCondition(bonus)
+			})
+		case "acFormulas":
+			valid = itemGrantEntries(value, "id", func(formula Object) bool {
+				abilities, adds := formula["addAbilities"]
+				return onlyKeys(formula, "id", "name", "base", "addAbilities", "requires") && itemLocalID(formula["id"]) && itemText(formula["name"], 120) &&
+					itemWhole(formula["base"], 1, 30) && (!adds || itemOneOf(abilities, Abilities[:])) && validItemArmorCondition(formula)
+			})
 		case "conditions":
 			valid = itemGrantEntries(value, "id", func(condition Object) bool {
 				return onlyKeys(condition, "id", "name", "summary") && itemLocalID(condition["id"]) && itemText(condition["name"], 120) && itemOptionalText(condition, "summary", 2000)
@@ -263,6 +283,45 @@ func itemGrantEntries(value any, identity string, valid func(Object) bool) bool 
 		}
 	}
 	return true
+}
+
+// itemDistances checks a bounded object of distances by speed or sense.
+func itemDistances(value any, valid func(key string, distance any) bool) bool {
+	entries := object(value)
+	if len(entries) == 0 || len(entries) > itemGrantLimit {
+		return false
+	}
+	for key, distance := range entries {
+		if !valid(key, distance) {
+			return false
+		}
+	}
+	return true
+}
+
+// validItemArmorCondition checks an optional requires: what armor the wearer
+// has or does not have on.
+func validItemArmorCondition(entry Object) bool {
+	raw, exists := entry["requires"]
+	if !exists {
+		return true
+	}
+	requires := object(raw)
+	for key, value := range requires {
+		switch key {
+		case "noArmor", "noShield":
+			if value != true {
+				return false
+			}
+		case "armorTypes", "notArmorTypes":
+			if !itemOneOf(value, []string{"light", "medium", "heavy"}) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return len(requires) > 0
 }
 
 func validItemRoll(entry Object) bool {
@@ -391,7 +450,8 @@ func validItemActivation(activation Object) bool {
 	return true
 }
 
-// Item toggles change only rolls, senses, resistances and immunities.
+// Item toggles change only rolls, senses, special speeds, resistances and
+// immunities.
 func validItemModifier(modifier Object) bool {
 	switch text(modifier["target"]) {
 	case "advantage":
@@ -400,6 +460,8 @@ func validItemModifier(modifier Object) bool {
 		return onlyKeys(modifier, "target", "key", "value") && itemLocalID(modifier["key"]) && itemWhole(modifier["value"], 1, 1000)
 	case "senseBonus":
 		return onlyKeys(modifier, "target", "key", "add") && itemLocalID(modifier["key"]) && itemWhole(modifier["add"], 1, 1000)
+	case "flySpeed", "swimSpeed", "climbSpeed", "burrowSpeed":
+		return onlyKeys(modifier, "target", "value") && (modifier["value"] == "speed" || itemWhole(modifier["value"], 1, 1000))
 	case "resistance", "conditionImmunity", "damageImmunity":
 		return onlyKeys(modifier, "target", "value") && itemText(modifier["value"], 100)
 	}

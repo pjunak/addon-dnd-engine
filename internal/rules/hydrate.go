@@ -358,7 +358,7 @@ func hydrateArmorClass(
 			activeBonus += integer(modifier.fields["add"], 0) + mods[text(modifier.fields["addAbility"])]
 		}
 	}
-	bonuses, passiveBonus := armorGrantBonuses(sources, bodyArmor)
+	bonuses, passiveBonus := armorGrantBonuses(sources, armorState{bodyType: text(bodyArmor["armorType"]), shield: shield != nil})
 	for _, item := range worn {
 		if bonus := integer(item["gearBonus"], 0); bonus != 0 {
 			bonuses = append(bonuses, character.ConditionalBonus{Name: firstText(item["name"], item["ref"]), Source: inventorySource(item), Value: bonus, Status: character.BonusApplied})
@@ -807,6 +807,11 @@ func hydrateWeaponsAndAttunement(
 		subject := attackSubject{record: record, itemID: text(item["id"])}
 		if text(item["baseRef"]) != "" {
 			subject.item = &attackItem{name: firstText(item["name"], record["name"]), bonus: integer(item["gearBonus"], 0), source: inventorySource(item)}
+			if truth(item["magic"]) {
+				if decl, _ := magicBaseItem(recordByID(records, text(item["kind"]), text(item["ref"]))); decl != nil {
+					subject.record, subject.item.extraDamage = decl.changedWeapon(record), decl.extraDamage
+				}
+			}
 		}
 		attack := attackRow(subject, context)
 		attack.ItemID = text(item["id"])

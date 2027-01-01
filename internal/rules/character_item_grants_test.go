@@ -97,6 +97,41 @@ func conditionRow(result character.Result, id string) Object {
 	return nil
 }
 
+func TestItemsGrantSpeedsSensesAndArmorClass(t *testing.T) {
+	input, records, profile := itemGrantFixture(t)
+	add := func(id string, grants Object) {
+		records.byKind["magic-item"][id] = mustJSON(Object{"kind": "magic-item", "id": id, "name": id, "grants": grants})
+	}
+	records.byKind["armor"] = newMemoryRecords([]Object{{"kind": "armor", "id": "board", "name": "Board", "armorType": "shield", "acBonus": 2}}).byKind["armor"]
+	input.Play.Inventory = nil
+	bare := evaluateReady(t, input, records, profile).Sheet.Calculation
+	add("slippers", Object{"speeds": Object{"climb": "speed", "swim": 40}, "senseBonuses": Object{"darkvision": 60}, "languages": []any{"old-tongue"}})
+	add("wings", Object{"activations": []any{Object{"id": "wings", "modifiers": []any{Object{"target": "flySpeed", "value": 60}}}}})
+	add("bracers", Object{"acBonuses": []any{Object{"add": 2, "requires": Object{"noArmor": true, "noShield": true}}}})
+	input.Play.Inventory = []character.Item{itemCard("slippers", "Slippers", "slippers"), itemCard("wings", "Wings", "wings"), itemCard("bracers", "Bracers", "bracers")}
+	worn := evaluateReady(t, input, records, profile).Sheet.Calculation
+	if worn.ClimbSpeed != worn.Speed || worn.SwimSpeed != 40 || worn.FlySpeed != 0 || worn.Senses["darkvision"] != bare.Senses["darkvision"]+60 || !contains(worn.Languages, "old-tongue") {
+		t.Fatal("item speeds, senses or languages are missing", worn.ClimbSpeed, worn.SwimSpeed, worn.FlySpeed, worn.Senses, worn.Languages)
+	}
+	if worn.Derived.ArmorClass != bare.Derived.ArmorClass+2 {
+		t.Fatal("the unarmored bonus did not apply", bare.Derived.ArmorClass, worn.Derived.ArmorClass)
+	}
+	flying := playReady(t, input, Object{"operation": "toggle-feature", "key": "item:wings:wings", "enabled": true}, records, profile)
+	if flying.Sheet.Calculation.FlySpeed != 60 {
+		t.Fatal("the toggled Fly Speed is missing", flying.Sheet.Calculation.FlySpeed)
+	}
+	input.Play.Inventory = append(input.Play.Inventory, plainItem("board", "armor", "board"))
+	if shielded := evaluateReady(t, input, records, profile).Sheet.Calculation; shielded.Derived.ArmorClass != bare.Derived.ArmorClass+2 {
+		t.Fatal("a Shield must add its own bonus and end the unarmored one", shielded.Derived.ArmorClass)
+	}
+	input.Play.Inventory = input.Play.Inventory[:2]
+	add("robe", Object{"acFormulas": []any{Object{"id": "robe", "name": "Robe", "base": 15, "addAbilities": []any{"DEX"}}}})
+	input.Play.Inventory = append(input.Play.Inventory, itemCard("robe", "Robe", "robe"))
+	if robed := evaluateReady(t, input, records, profile).Sheet.Calculation; robed.Derived.ArmorClass != 15+robed.Abilities["DEX"].Mod {
+		t.Fatal("the robe's Armor Class is missing", robed.Derived.ArmorClass)
+	}
+}
+
 func TestItemGrantsAcceptOnlyTheAllowlist(t *testing.T) {
 	_, records, _ := itemGrantFixture(t)
 	valid := Object{
@@ -112,7 +147,11 @@ func TestItemGrantsAcceptOnlyTheAllowlist(t *testing.T) {
 		"activations": []any{Object{"id": "toggle", "name": "Toggle", "modifiers": []any{
 			Object{"target": "advantage", "on": "attack"}, Object{"target": "resistance", "value": "fire"},
 			Object{"target": "conditionImmunity", "value": "charmed"}, Object{"target": "damageImmunity", "value": "poison"},
+			Object{"target": "flySpeed", "value": 60}, Object{"target": "swimSpeed", "value": "speed"},
 		}}},
+		"speeds": Object{"climb": "speed", "swim": 40}, "senses": Object{"truesight": 120}, "senseBonuses": Object{"darkvision": 60}, "languages": []any{"old-tongue"},
+		"acBonuses":   []any{Object{"add": 2, "requires": Object{"noArmor": true, "noShield": true}}, Object{"add": 1}},
+		"acFormulas":  []any{Object{"id": "robe", "name": "Robe", "base": 15, "addAbilities": []any{"DEX"}}},
 		"resistances": []any{"cold"}, "damageImmunities": []any{"acid"}, "conditionImmunities": []any{"frightened"},
 		"conditions": []any{Object{"id": "marked", "name": "Marked"}},
 	}
@@ -143,7 +182,14 @@ func TestItemGrantsAcceptOnlyTheAllowlist(t *testing.T) {
 		t.Fatal("accepted grants that are not an object")
 	}
 	for name, grants := range map[string]Object{
-		"unknown field":        {"acFormulas": []any{}},
+		"unknown field":        {"hpBonus": 1},
+		"unknown speed":        {"speeds": Object{"walk": 30}},
+		"no distance":          {"speeds": Object{"fly": 0}},
+		"sense distance":       {"senses": Object{"darkvision": "speed"}},
+		"armor bonus":          {"acBonuses": []any{Object{"add": 0}}},
+		"armor condition":      {"acBonuses": []any{Object{"add": 1, "requires": Object{}}}},
+		"armor kind":           {"acBonuses": []any{Object{"add": 1, "requires": Object{"armorTypes": []any{"cloth"}}}}},
+		"nameless formula":     {"acFormulas": []any{Object{"id": "robe", "base": 15}}},
 		"raw choices":          {"choices": []any{}},
 		"malformed list":       {"resistances": "fire"},
 		"empty spell ids":      {"spells": []any{Object{"ids": []any{}}}},
@@ -185,7 +231,7 @@ func TestItemGrantsAcceptOnlyTheAllowlist(t *testing.T) {
 
 	input, _, profile := itemGrantFixture(t)
 	records.byKind["magic-item"]["bad"] = mustJSON(Object{"kind": "magic-item", "id": "bad", "name": "Bad", "characterMechanics": "complete",
-		"grants": Object{"resistances": []any{"fire"}, "speeds": Object{"fly": 30}}})
+		"grants": Object{"resistances": []any{"fire"}, "speedBonus": 10}})
 	records.byKind["magic-item"]["story"] = mustJSON(Object{"kind": "magic-item", "id": "story", "name": "Story", "characterMechanics": "narrative",
 		"grants": Object{"resistances": []any{"fire"}}})
 	input.Play.Inventory = []character.Item{itemCard("bad", "Bad", "bad"), itemCard("story", "Story", "story")}

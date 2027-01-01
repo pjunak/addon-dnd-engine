@@ -10,20 +10,14 @@ func grantTotal(sources []grantSource, field string) int {
 	return total
 }
 
-func armorGrantBonuses(sources []grantSource, armor Object) ([]character.ConditionalBonus, int) {
+func armorGrantBonuses(sources []grantSource, armor armorState) ([]character.ConditionalBonus, int) {
 	rows, total := []character.ConditionalBonus{}, 0
 	for _, source := range sources {
 		for _, bonus := range objects(source.Grants["acBonuses"]) {
-			applied := true
-			if raw, exists := bonus["requires"]; exists {
-				requirements := object(raw)
-				types := stringsOf(requirements["armorTypes"])
-				// Unsupported conditions must not turn a restricted bonus into an unconditional one.
-				applied = len(requirements) == 1 && len(types) > 0 && contains(types, text(armor["armorType"]))
-				for _, kind := range types {
-					applied = applied && contains([]string{"light", "medium", "heavy"}, kind)
-				}
-			}
+			raw, conditional := bonus["requires"]
+			// An unsupported or empty condition must not turn a restricted bonus
+			// into an unconditional one.
+			applied := !conditional || len(object(raw)) > 0 && armorRequirementMet(raw, armor)
 			value, status := integer(bonus["add"], 0), character.BonusInactive
 			if applied {
 				total += value

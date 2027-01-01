@@ -799,8 +799,12 @@ and distinct within their list.
 | `castingAbility` | `{fixed: <ability>}` or `{id, choose: [<abilities>]}` |
 | `resources` | `{key, name?, fixed, recharge?}`; `fixed` is 1–100 and `recharge` `short` or `long` (Long Rest when omitted) |
 | `spells` | `{ids, resource?, atWill?}`, or one choice `{id, choose, spellLevel?, maxSpellLevel?, from?, resource?, atWill?}` with `choose` 1–10 and at least one numeric level bound (0–9); `from` takes `class`, `school`, `ids`, `castingTime` and `ritual` |
-| `activations` | `{id, name?, condition?, modifiers?}`; modifier targets are `advantage` (the advantage keys), `sense` `{key, value}`, `senseBonus` `{key, add}`, and `resistance`, `conditionImmunity` or `damageImmunity` `{value}` |
-| `resistances`, `damageImmunities`, `conditionImmunities` | IDs |
+| `activations` | `{id, name?, condition?, modifiers?}`; modifier targets are `advantage` (the advantage keys), `sense` `{key, value}`, `senseBonus` `{key, add}`, `flySpeed`, `swimSpeed`, `climbSpeed` or `burrowSpeed` `{value}`, and `resistance`, `conditionImmunity` or `damageImmunity` `{value}` |
+| `resistances`, `damageImmunities`, `conditionImmunities`, `languages` | IDs |
+| `speeds` | `fly`, `swim`, `climb` or `burrow`, each 1–1000 or `"speed"` |
+| `senses`, `senseBonuses` | sense IDs, each 1–1000; a bonus extends the sense or grants it |
+| `acBonuses` | `{add, requires?}`; `add` is 1–10 and `requires` takes `noArmor`, `noShield`, `armorTypes` and `notArmorTypes` |
+| `acFormulas` | `{id, name, base, addAbilities?, requires?}`, an Armor Class without armor; `base` is 1–30 |
 | `conditions` | `{id, name, summary?}`; `summary` at most 2,000 characters |
 
 A spell's `resource` is one of the item's own resource keys, or `{key, cost}`
@@ -847,7 +851,14 @@ A `magic-item` record may declare `baseItem`, the weapon or armor it is:
 "baseItem": {
   "kind": "weapon",                     // "weapon" or "armor": the base record kind
   "categories": ["simple", "martial"],  // or "ids": ["longsword"]
-  "bonus": [1, 2, 3]                    // optional: one number, or a list to pick from
+  "bonus": [1, 2, 3],                   // optional: one number, or a list to pick from
+  "changes": {                          // optional, weapons: what differs from the base
+    "damageType": "radiant", "addProperties": ["finesse"],
+    "thrownRange": { "normal": 20, "long": 60 }
+  },
+  "extraDamage": [                      // optional, weapons: damage every hit adds
+    { "damage": "1d8", "damageType": "radiant", "when": "against Undead" }
+  ]
 }
 ```
 
@@ -860,7 +871,9 @@ any record of the kind. Armor matches only with one of those armor types.
 Records come from every provider, so a homebrew item may name the
 Compendium's `longsword`. `bonus` is a whole number from 1 to 10, or a list
 of distinct ones; on a weapon it adds to attack and damage rolls, on armor or
-a shield to Armor Class. The object is read all or nothing: any other key,
+a shield to Armor Class. `extraDamage` lists 1 to 10 entries of dice or a flat
+number; without `damageType` it is the weapon's, and `when` (at most 200
+characters) says in words on which hits it counts. The object is read all or nothing: any other key,
 value or a filter of the wrong kind makes the item no weapon or armor and,
 while it is equipped or attuned, raises the `item-effects:<instance>`
 blocker.
@@ -884,10 +897,11 @@ every armor requirement. Its weight is its own, else its record's, else the
 base's; its body placements are its record's, else the base's. Any magic item
 may declare `baseItem`, including a narrative one or one with linked DM
 adjudication, because it says what the item is. A narrative item that declares
-a `bonus` raises the narrative blocker. The bonus applies while the item is
-equipped (or ready, for a weapon), not suspended, and attuned when its record
-requires it. Copies of one record each keep their own bonus; `sheet.activeItems` still names only
-the first. A weapon's bonus is an entry in its row's `modifiers` and an
+a `bonus` raises the narrative blocker. The bonus, changes and extra damage
+apply while the item is equipped (or ready, for a weapon), not suspended, and
+attuned when its record requires it. Copies of one record each keep their own bonus; `sheet.activeItems` still names only
+the first. A weapon's bonus is an entry in its row's `modifiers`, its extra damage is the row's `extraDamage` (never part of
+`damage`), its changes are in the row's own fields, and an
 armor's or shield's an applied row in `ac.bonuses`, both with the source
 `{type: "item", id: <instance>, name, ref: {kind: "magic-item", id}}`.
 Records without `baseItem`, including magic items that declare `armorType`
@@ -936,8 +950,9 @@ effects. Sense grants use the greatest range before explicit adjustments.
 A recalculation is detached and never heals or otherwise edits authored play.
 
 `grants.acBonuses` adds to eligible AC formulas and shields. Its optional
-`requires.armorTypes` condition tests equipped body armor, using the item's
-declared reference kind and armor type. Shields alone do not satisfy it.
+`requires` takes the armor conditions below and `armorTypes`, which tests
+equipped body armor, using the item's declared reference kind and armor type.
+Shields alone do not satisfy it.
 Unknown or malformed conditions remain inactive. The saved AC explanation
 retains applied/inactive terms and source references; maximum HP retains
 fixed-grant terms. See the provider's [field shapes](../../addon-dnd-5.5e-srd/data/SCHEMA.md).

@@ -290,8 +290,11 @@ func characterDecisions(input character.Inputs, records Records, profile Ruleset
 		// reads its base record and already-gated bonus from the entry.
 		if form := characterItemForm(item, records); form != nil && form.base != nil {
 			entry["baseKind"], entry["baseRef"] = form.decl.kind, text(form.base["id"])
-			if bonus := form.appliedBonus(item); bonus != 0 {
-				entry["gearBonus"] = bonus
+			if form.applies(item) {
+				if form.bonus != 0 {
+					entry["gearBonus"] = form.bonus
+				}
+				entry["magic"] = true
 			}
 		}
 		decisions["inventory"] = append(values(decisions["inventory"]), entry)

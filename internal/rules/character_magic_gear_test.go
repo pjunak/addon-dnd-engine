@@ -62,6 +62,38 @@ func severityOf(result character.Result, id string) character.IssueSeverity {
 	return ""
 }
 
+func TestMagicWeaponChangesItsBaseAndAddsDamage(t *testing.T) {
+	input, records, profile := magicGearFixture(t)
+	records.byKind["magic-item"]["sun"] = mustJSON(Object{"kind": "magic-item", "id": "sun", "name": "Sun", "attunement": true, "baseItem": Object{
+		"kind": "weapon", "ids": []any{"blade"}, "bonus": 2,
+		"changes":     Object{"damageType": "radiant", "addProperties": []any{"finesse", "thrown"}, "thrownRange": Object{"normal": 20, "long": 60}},
+		"extraDamage": []any{Object{"damage": "1d8", "when": "against Undead"}, Object{"damage": "1d6", "damageType": "cold"}},
+	}})
+	sun := gearItem("sun", "sun", "equipped")
+	sun.Attuned = true
+	input.Play.Inventory = []character.Item{plainItem("plain", "weapon", "blade"), sun}
+	attacks := map[string]character.Attack{}
+	for _, attack := range EvaluateCharacter(input, records, profile).Sheet.Weapons {
+		attacks[attack.ItemID] = attack
+	}
+	magic, plain := attacks["sun"], attacks["plain"]
+	if magic.DamageType != "radiant" || !reflect.DeepEqual(magic.Properties, []string{"versatile", "finesse", "thrown"}) || magic.Range == nil || magic.Range.Normal != 20 {
+		t.Fatal("the magic weapon's own fields are missing", magic)
+	}
+	if want := []character.ExtraDamage{{Damage: "1d8", DamageType: "radiant", When: "against Undead"}, {Damage: "1d6", DamageType: "cold"}}; !reflect.DeepEqual(magic.ExtraDamage, want) {
+		t.Fatal("extra damage", magic.ExtraDamage)
+	}
+	if plain.DamageType != "slashing" || len(plain.Properties) != 1 || plain.ExtraDamage != nil {
+		t.Fatal("the base weapon changed", plain)
+	}
+	input.Play.Inventory[1].Attuned = false
+	for _, attack := range EvaluateCharacter(input, records, profile).Sheet.Weapons {
+		if attack.ItemID == "sun" && (attack.DamageType != "slashing" || attack.ExtraDamage != nil) {
+			t.Fatal("an unattuned weapon keeps its magic", attack)
+		}
+	}
+}
+
 func TestMagicWeaponAttacksAsItsBaseWithItsBonus(t *testing.T) {
 	input, records, profile := magicGearFixture(t)
 	input.Play.Inventory = []character.Item{plainItem("plain", "weapon", "blade"), gearItem("magic", "plus-blade", "equipped")}
@@ -258,6 +290,9 @@ func TestMagicGearDeclarationsAreReadAllOrNothing(t *testing.T) {
 		Object{"kind": "weapon", "ids": []any{"blade"}, "categories": []any{"martial"}}, Object{"kind": "weapon", "ids": []any{"blade", "blade"}},
 		Object{"kind": "weapon", "bonus": 0}, Object{"kind": "weapon", "bonus": 11}, Object{"kind": "weapon", "bonus": []any{1, 1}}, Object{"kind": "weapon", "bonus": "1"},
 		Object{"kind": "weapon", "ranges": []any{"far"}}, Object{"kind": "weapon", "extra": true},
+		Object{"kind": "weapon", "changes": Object{}}, Object{"kind": "weapon", "changes": Object{"damage": "2d6"}},
+		Object{"kind": "armor", "changes": Object{"damageType": "fire"}}, Object{"kind": "weapon", "extraDamage": []any{}},
+		Object{"kind": "weapon", "extraDamage": []any{Object{"damage": "much"}}}, Object{"kind": "armor", "extraDamage": []any{Object{"damage": "1d6"}}},
 	} {
 		records.byKind["magic-item"]["odd"] = mustJSON(Object{"kind": "magic-item", "id": "odd", "name": "Odd", "characterMechanics": "complete", "baseItem": declared})
 		input.Play.Inventory = []character.Item{gearItem("odd", "odd", "equipped")}

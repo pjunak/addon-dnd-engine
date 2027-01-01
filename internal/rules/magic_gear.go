@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"regexp"
 	"slices"
 	"sort"
 
@@ -17,6 +18,10 @@ type baseItemDecl struct {
 	kind                                                    string
 	ids, categories, ranges, properties, armorTypes, except []string
 	bonuses                                                 []int
+	// changes are what a weapon has instead of its base's fields, and
+	// extraDamage the damage its hits add.
+	changes     Object
+	extraDamage []character.ExtraDamage
 }
 
 // baseItemLimit bounds the record IDs a baseItem lists.
@@ -59,6 +64,11 @@ func magicBaseItem(record Object) (*baseItemDecl, bool) {
 			decl.armorTypes, valid = stringsOf(value), decl.kind == "armor" && itemOneOf(value, wornArmorTypes)
 		case "bonus":
 			decl.bonuses, valid = baseItemBonuses(value)
+		case "changes":
+			decl.changes, valid = object(value), decl.kind == "weapon" && validWeaponChanges(object(value))
+		case "extraDamage":
+			decl.extraDamage, valid = baseItemExtraDamage(value)
+			valid = valid && decl.kind == "weapon"
 		default:
 			valid = false
 		}
@@ -109,6 +119,64 @@ func baseItemBonuses(value any) ([]int, bool) {
 	}
 	slices.Sort(bonuses)
 	return bonuses, true
+}
+
+// validWeaponChanges checks what a magic weapon has instead of, or beside, its
+// base's fields: a damage type, more properties and a thrown range.
+func validWeaponChanges(changes Object) bool {
+	if len(changes) == 0 || !onlyKeys(changes, "damageType", "addProperties", "thrownRange") {
+		return false
+	}
+	if value, exists := changes["damageType"]; exists && !itemText(value, 100) {
+		return false
+	}
+	if value, exists := changes["addProperties"]; exists && (len(values(value)) == 0 || !itemTexts(value, 100)) {
+		return false
+	}
+	if value, exists := changes["thrownRange"]; exists && (weaponDistance(value) == nil || !onlyKeys(object(value), "normal", "long")) {
+		return false
+	}
+	return true
+}
+
+var extraDamagePattern = regexp.MustCompile(`^[1-9]\d?(?:d(?:4|6|8|10|12))?$`)
+
+// baseItemExtraDamage reads the damage a magic weapon's hits add, such as
+// {damage: "1d6", damageType: "cold"}. Without damageType it is the weapon's,
+// and "when" says on which hits it counts.
+func baseItemExtraDamage(value any) ([]character.ExtraDamage, bool) {
+	entries := values(value)
+	if len(entries) == 0 || len(entries) > 10 {
+		return nil, false
+	}
+	result := make([]character.ExtraDamage, 0, len(entries))
+	for _, raw := range entries {
+		entry := object(raw)
+		if entry == nil || !onlyKeys(entry, "damage", "damageType", "when") || !extraDamagePattern.MatchString(text(entry["damage"])) ||
+			!itemOptionalText(entry, "damageType", 100) || !itemOptionalText(entry, "when", 200) {
+			return nil, false
+		}
+		result = append(result, character.ExtraDamage{Damage: text(entry["damage"]), DamageType: text(entry["damageType"]), When: text(entry["when"])})
+	}
+	return result, true
+}
+
+// changedWeapon is the base weapon with the item's own fields.
+func (decl *baseItemDecl) changedWeapon(base Object) Object {
+	if len(decl.changes) == 0 {
+		return base
+	}
+	weapon := cloneObject(base)
+	if value := text(decl.changes["damageType"]); value != "" {
+		weapon["damageType"] = value
+	}
+	if added := stringsOf(decl.changes["addProperties"]); len(added) > 0 {
+		weapon["properties"] = anyStrings(unique(append(slices.Clone(stringsOf(base["properties"])), added...)))
+	}
+	if value := decl.changes["thrownRange"]; value != nil {
+		weapon["thrownRange"] = value
+	}
+	return weapon
 }
 
 // matches reports whether a record of the declared kind can be the base.
@@ -227,15 +295,13 @@ func characterItemForm(item character.Item, records Records) *itemForm {
 	return form
 }
 
-// appliedBonus is the bonus the instance adds: a mechanical item's known bonus,
-// while it is attuned if its record requires attunement. Callers add it only
-// where they use the base, so an unequipped or suspended item adds nothing.
-// Copies do not suppress each other: each bonus belongs to its own weapon.
-func (form *itemForm) appliedBonus(item character.Item) int {
-	if form.base == nil || text(form.record["characterMechanics"]) == "narrative" || truth(form.record["attunement"]) && !item.Attuned {
-		return 0
-	}
-	return form.bonus
+// applies reports whether the instance adds its bonus, changes and extra
+// damage to its known base: a mechanical item does, while it is attuned if its
+// record requires attunement. Callers add them only where they use the base, so
+// an unequipped or suspended item adds nothing. Copies do not suppress each
+// other: what each adds belongs to its own weapon.
+func (form *itemForm) applies(item character.Item) bool {
+	return form.base != nil && text(form.record["characterMechanics"]) != "narrative" && (!truth(form.record["attunement"]) || item.Attuned)
 }
 
 // equipmentRecord is the record whose equipment facts an instance has: the

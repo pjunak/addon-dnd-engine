@@ -13,7 +13,7 @@ import (
 	"github.com/pjunak/addon-dnd-engine/internal/rules"
 	"github.com/pjunak/ttrpg-codex/sdk/go/workerrpc"
 
-	"github.com/pjunak/addon-dnd-engine/internal/jsonexact"
+	"github.com/pjunak/ttrpg-codex/sdk/go/jsonexact"
 )
 
 const (

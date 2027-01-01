@@ -3,7 +3,7 @@ module github.com/pjunak/addon-dnd-engine
 go 1.27.5
 
 require (
-	github.com/pjunak/ttrpg-codex v0.0.0-20261107002505-3cce2048bf35
+	github.com/pjunak/ttrpg-codex v0.0.0-20270101013710-525e0d4fdbe1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 )
 

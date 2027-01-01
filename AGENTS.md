@@ -16,8 +16,8 @@ Go only (version in `go.mod`); no Node toolchain.
 go run ./tools/check.go          # gofmt, vet, staticcheck, all tests, race tests
 go run ./tools/check.go fast     # static checks only
 go run ./tools/check.go format   # apply gofmt
-go run ./cmd/build-package       # dist/dnd-engine-<version>.zip
-go tool -modfile=go.tools.mod codex-addon-inspect dist/dnd-engine-<version>.zip
+# dist/dnd-engine-<version>.zip, inspected as the host would:
+go tool -modfile=go.tools.mod codex-addon-pack contracts LICENSE locales README.md
 ```
 
 The repository builds from a plain clone: the host's worker SDK is a normal Go
@@ -30,7 +30,6 @@ module requirement. To work against a local host change, use an uncommitted
 
 ```text
 cmd/worker/         worker composition only
-cmd/build-package/  reproducible package build (Windows amd64, Linux amd64/arm64)
 character/          public character model, shared with Character Sheets
 contracts/          public JSON Schemas of the service
 internal/engine/    service boundary

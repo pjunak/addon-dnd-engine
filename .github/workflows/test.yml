@@ -32,19 +32,15 @@ jobs:
       - run: go run ./tools/check.go fast
       - run: go run ./tools/check.go test
       - name: Build release package
-        run: go run ./cmd/build-package
+        run: go tool -modfile=go.tools.mod codex-addon-pack contracts LICENSE locales README.md
       - name: Verify the build left tracked source unchanged
-        run: |
-          git diff --exit-code
-          test -z "$(git ls-files -- worker)"
+        run: git diff --exit-code
       - name: Locate built package
         id: package
         run: |
           archive="$(jq -er '"dist/\(.id)-\(.version).zip"' addon.json)"
           test -f "$archive"
           printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
-      - name: Inspect release package with the host inspector
-        run: go tool -modfile=go.tools.mod codex-addon-inspect "${{ steps.package.outputs.archive }}"
       - uses: actions/upload-artifact@v7
         with:
           name: reviewed-package

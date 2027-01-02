@@ -784,6 +784,7 @@ func hydrateWeaponsAndAttunement(
 			weapons = append(weapons, row)
 		}
 	}
+	carried := carriedAmmunition(decisions.Inventory, records)
 	for _, item := range decisions.Inventory {
 		if item.Attuned {
 			attuned++
@@ -813,6 +814,7 @@ func hydrateWeaponsAndAttunement(
 				attack.Damage = *attack.VersatileDamage
 			}
 		}
+		attack.Ammunition = ammunitionRows(subject, context, carried)
 		weapons = append(weapons, attack)
 	}
 	sheet.Weapons = weapons

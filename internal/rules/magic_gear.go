@@ -8,9 +8,9 @@ import (
 	"github.com/pjunak/addon-dnd-engine/character"
 )
 
-// A magic item's baseItem says it is a weapon or armor of a base type. Its
-// inventory instance then counts as that base record for attacks, Armor Class,
-// slots, hands, weight and placements, and it adds its bonus.
+// A magic item's baseItem says it is a weapon, armor or ammunition of a base
+// type. Its inventory instance then counts as that base record for attacks,
+// Armor Class, slots, hands, weight and placements, and it adds its bonus.
 
 // baseItemDecl is a record's baseItem: the kind of its base records, which
 // records those are (fixed ids, or filters over that kind) and its bonuses.
@@ -23,6 +23,10 @@ type baseItemDecl struct {
 	changes     Object
 	extraDamage []character.ExtraDamage
 }
+
+// baseAmmunition is the baseItem kind whose base records are the gear records
+// that declare an ammunitionType.
+const baseAmmunition = "ammunition"
 
 // baseItemLimit bounds the record IDs a baseItem lists.
 const baseItemLimit = 50
@@ -49,7 +53,7 @@ func magicBaseItem(record Object) (*baseItemDecl, bool) {
 		valid := true
 		switch key {
 		case "kind":
-			valid = decl.kind == "weapon" || decl.kind == "armor"
+			valid = decl.kind == "weapon" || decl.kind == "armor" || decl.kind == baseAmmunition
 		case "ids":
 			decl.ids, valid = baseItemIDs(value)
 		case "except":
@@ -68,7 +72,7 @@ func magicBaseItem(record Object) (*baseItemDecl, bool) {
 			decl.changes, valid = object(value), decl.kind == "weapon" && validWeaponChanges(object(value))
 		case "extraDamage":
 			decl.extraDamage, valid = baseItemExtraDamage(value)
-			valid = valid && decl.kind == "weapon"
+			valid = valid && decl.kind != "armor"
 		default:
 			valid = false
 		}
@@ -179,11 +183,23 @@ func (decl *baseItemDecl) changedWeapon(base Object) Object {
 	return weapon
 }
 
-// matches reports whether a record of the declared kind can be the base.
-// Armor needs a worn armor type for its slot and Armor Class.
+// recordKind is the kind of the base records.
+func (decl *baseItemDecl) recordKind() string {
+	if decl.kind == baseAmmunition {
+		return "gear"
+	}
+	return decl.kind
+}
+
+// matches reports whether a record of the base kind can be the base. Armor
+// needs a worn armor type for its slot and Armor Class, and ammunition the
+// type that weapons name.
 func (decl *baseItemDecl) matches(record Object) bool {
 	id := text(record["id"])
 	if decl.kind == "armor" && !contains(wornArmorTypes, text(record["armorType"])) {
+		return false
+	}
+	if decl.kind == baseAmmunition && text(record["ammunitionType"]) == "" {
 		return false
 	}
 	if len(decl.ids) > 0 {
@@ -205,7 +221,7 @@ func (decl *baseItemDecl) matches(record Object) bool {
 // make the candidates evidence; only the base a calculation reads is.
 func (decl *baseItemDecl) options(records Records) []Object {
 	result := []Object{}
-	for _, candidate := range recordCatalog(records, decl.kind) {
+	for _, candidate := range recordCatalog(records, decl.recordKind()) {
 		if decl.matches(candidate) {
 			result = append(result, candidate)
 		}

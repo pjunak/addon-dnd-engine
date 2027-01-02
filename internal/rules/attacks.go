@@ -62,11 +62,13 @@ type attackSubject struct {
 	featureID string
 	source    *character.Source
 	item      *attackItem
+	// ammunition is the magic ammunition this attack shoots, if any.
+	ammunition *attackItem
 }
 
-// attackItem is the magic item an attack with a base weapon is made with: the
-// row takes its name, its bonus adds to attack and damage rolls, and its hits
-// add the extra damage.
+// attackItem is the magic item an attack with a base weapon is made with, or
+// the ammunition it shoots: its bonus adds to attack and damage rolls, and its
+// hits add the extra damage. A weapon also gives the row its name.
 type attackItem struct {
 	name        string
 	bonus       int
@@ -253,10 +255,13 @@ func attackRow(subject attackSubject, context attackContext) character.Attack {
 	die, versatile := text(weapon["damage"]), text(weapon["versatileDamage"])
 	attackBonus, damageBonus := 0, 0
 	applied := make([]character.AttackApplied, 0)
-	// A magic weapon's bonus is a rule of this row only.
+	// A magic weapon's and its ammunition's bonuses are rules of this row only.
 	rules := context.rules
-	if item := subject.item; item != nil && item.bonus != 0 {
-		rules = append(slices.Clip(rules), attackRule{Object{"attackBonus": item.bonus, "damageBonus": item.bonus}, item.name, item.source})
+	magic := []*attackItem{subject.item, subject.ammunition}
+	for _, item := range magic {
+		if item != nil && item.bonus != 0 {
+			rules = append(slices.Clip(rules), attackRule{Object{"attackBonus": item.bonus, "damageBonus": item.bonus}, item.name, item.source})
+		}
 	}
 	for _, current := range rules {
 		if !attackRuleApplies(current.rule, subject, abilityName, context.armor) {
@@ -312,8 +317,11 @@ func attackRow(subject attackSubject, context attackContext) character.Attack {
 	if unarmed {
 		row.Ref = ""
 	}
-	if subject.item != nil {
-		for _, extra := range subject.item.extraDamage {
+	for _, item := range magic {
+		if item == nil {
+			continue
+		}
+		for _, extra := range item.extraDamage {
 			extra.DamageType = firstText(extra.DamageType, row.DamageType)
 			row.ExtraDamage = append(row.ExtraDamage, extra)
 		}

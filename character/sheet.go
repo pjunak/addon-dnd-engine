@@ -501,6 +501,19 @@ type Attack struct {
 	Reach           int             `json:"reach,omitempty"`
 	Range           *WeaponRange    `json:"range,omitempty"`
 	Modifiers       []AttackApplied `json:"modifiers,omitempty"`
+	// Ammunition is the carried ammunition a weapon can shoot.
+	Ammunition []Ammunition `json:"ammunition,omitempty"`
+}
+
+// Ammunition is one carried stack a weapon can shoot and the attack made with
+// it: the totals and extra damage replace the attack's own.
+type Ammunition struct {
+	ItemID      string        `json:"itemId"`
+	Name        string        `json:"name"`
+	Quantity    int           `json:"quantity"`
+	AttackBonus int           `json:"attackBonus"`
+	Damage      string        `json:"damage"`
+	ExtraDamage []ExtraDamage `json:"extraDamage,omitempty"`
 }
 
 // ExtraDamage is damage a magic weapon's hit adds beside its own. When is the

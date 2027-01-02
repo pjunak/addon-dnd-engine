@@ -883,7 +883,7 @@ A `magic-item` record may declare `baseItem`, the weapon or armor it is:
 
 ```jsonc
 "baseItem": {
-  "kind": "weapon",                     // "weapon" or "armor": the base record kind
+  "kind": "weapon",                     // "weapon", "armor" or "ammunition"
   "categories": ["simple", "martial"],  // or "ids": ["longsword"]
   "bonus": [1, 2, 3],                   // optional: one number, or a list to pick from
   "changes": {                          // optional, weapons: what differs from the base
@@ -922,6 +922,17 @@ base no loaded record matches), and the item has no base, or no bonus, until
 it is picked; a pick the record does not offer, or a pick on an item without
 `baseItem`, is a blocker with the same ID. Picks on an item that is not in
 use are not checked.
+
+Magic ammunition has `"kind": "ammunition"`, with `ids` or `except`, `bonus`
+and `extraDamage` only. Its base records are the `gear` records that declare an
+`ammunitionType`, such as `"Arrow"`, and it is in use, so its picks are checked,
+while it is carried as well as equipped. A weapon with the `ammunition` property
+and the same `ammunitionType` lists every stack at hand, plain or magic, as
+`ammunition` in its attack row: `{itemId, name, quantity, attackBonus, damage,
+extraDamage?}`. These are the totals of an attack with that stack, the weapon's
+own extra damage included; the row's own numbers stay those of plain
+ammunition. Stored stacks are left out, and so is magic ammunition until its
+type is known. The Engine does not spend ammunition.
 
 Once its base is known, the instance is that record for its slot, hands and
 grips, attack row (proficiency, mastery, reach, range and the versatile die

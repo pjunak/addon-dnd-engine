@@ -145,13 +145,17 @@ func clearCharacterItemState(input *character.Inputs, id string) {
 }
 
 func validateCharacterItemMechanics(item character.Item, input character.Inputs, records Records, result *character.Result) {
-	if item.Reference.Kind != "magic-item" || item.Quantity < 1 || item.Location != "equipped" && !item.Attuned {
+	if item.Reference.Kind != "magic-item" || item.Quantity < 1 {
 		return
 	}
 	record, partsValid := itemRecord(item, input, records)
 	// What an item is (its base weapon or armor) is checked whatever its
 	// mechanics status; only its bonus and focus are mechanical effects.
 	base, baseValid := magicBaseItem(record)
+	// Ammunition is in use while it is carried.
+	if item.Location != "equipped" && !item.Attuned && (base == nil || base.kind != baseAmmunition || item.Location == "stored") {
+		return
+	}
 	focus, focusValid := spellcastingFocus(record)
 	if !baseValid || !focusValid || !partsValid {
 		addCharacterIssue(result, "item-effects:"+item.ID, "inventory", engineText("This item declares an unsupported effect; its source needs correction."), "blocker", item.Reference)

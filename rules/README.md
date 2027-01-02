@@ -59,6 +59,10 @@ attuned when required; copies do not suppress each other's bonus. Option
 lists come from catalog scans and are not evidence; the base a calculation
 reads is.
 
+Ammunition resolves the same way to a gear record with an `ammunitionType`
+(`ammunition.go`). It changes no attack by itself: each weapon that shoots it
+lists the attack made with it.
+
 A `spellcastingFocus` ([spellcasting foci](../contract/README.md#spellcasting-foci))
 reuses that resolution for its bonus: its `baseItem`'s, or its own when it is
 no weapon or armor. The picked bonus becomes ordinary spell attack and save DC
